@@ -1,6 +1,7 @@
 #include <TH1D.h>
 #include <TH2D.h>
 #include <TProfile.h>
+#include <TProfile2D.h>
 #include <TFile.h>
 #include <TTree.h>
 //#include <CLHEP/Units/SystemOfUnits.h>
@@ -26,6 +27,7 @@ HistoSvc::HistoSvc()
   fHisto1DMap.clear();
   fHisto2DMap.clear();
   fHistoProfMap.clear();
+  fHistoProf2DMap.clear();
 
   // ntuple
   ntupl = 0;
@@ -61,6 +63,13 @@ void HistoSvc::BookHistoProf(std::string name, Int_t nx, Double_t xlow, Double_t
 {
   TProfile* hT1y = new TProfile(name.c_str(), name.c_str(), nx, xlow, xup, ylow, yup);
   fHistoProfMap[name]=hT1y;
+  return;
+}
+
+void HistoSvc::BookHistoProf2D(std::string name, Int_t nx, Double_t xlow, Double_t xup, Int_t ny, Double_t ylow, Double_t yup, Double_t zlow, Double_t zup)
+{
+  TProfile2D* hT1y = new TProfile2D(name.c_str(), name.c_str(), nx, xlow, xup, ny, ylow, yup, zlow, zup);
+  fHistoProf2DMap[name]=hT1y;
   return;
 }
 
@@ -275,6 +284,23 @@ void HistoSvc::FillHistoProf(std::string hname, Double_t xbin, Double_t ybin, Do
     return;
   }
    if  (fHistoProfMap[hname]) {fHistoProfMap[hname]->Fill(xbin, ybin, weight); }
+ else
+   {
+      std::cout << "---> warning from HistoSvc::FillHisto() : histo " << hname
+           << " found in the map with a NULL pointer "
+           << std::endl;
+   }
+}
+
+void HistoSvc::FillHistoProf2D(std::string hname, Double_t xbin, Double_t ybin, Double_t zbin,  Double_t weight)
+{
+   if (fHistoProf2DMap.find(hname)==fHistoProf2DMap.end()) {
+    std::cout << "---> warning from HistoSvc::FillHisto() : histoProf2D " << hname
+           << " does not exist. (xbin=" << xbin << " ybin=" << ybin <<" zbin=" << zbin <<" weight=" << weight << ")"
+           << std::endl;
+    return;
+  }
+   if  (fHistoProf2DMap[hname]) {fHistoProf2DMap[hname]->Fill(xbin, ybin, zbin, weight); }
  else
    {
       std::cout << "---> warning from HistoSvc::FillHisto() : histo " << hname

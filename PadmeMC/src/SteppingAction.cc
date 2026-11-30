@@ -51,6 +51,7 @@ unsigned int SteppingAction::VolumeFlags(const G4VPhysicalVolume* pv)
     if (n == "BeamSLTB2" || n == "BeamSLTB3" || n == "BeamSLTB4" || n == "BeamSLTB5" ||
         n == "LinacWall" || n == "BeamLineInLinacPipe" || n == "BeamLineInWallPipe") flags |= kVolKill;
     if (n == "BeamLineMylarWindow") flags |= kVolMylarFoil; // MR 27/11/2026 foil only, not "BeamLineMylarWinFlange"
+    if (n == "PulsedFlangeFront" || n == "PulsedIron") flags |= kVolPulsedMag; // 30/11/2026
     fVolumeFlags[pv] = flags;
   }
   fLastVolume = pv;
@@ -88,6 +89,14 @@ void SteppingAction::UserSteppingAction(const G4Step* step)
         fMylarIoniK[step->GetTrack()->GetTrackID()] += k;
       }
     }
+  }
+
+  // 30/11/2026 tag the primaries that lose energy in the steel of the pulsed magnet (mostly grazing the
+  // top/bottom walls of its vacuum chamber): kinetic energy lost there, summed per track and written
+  // in beam_output.txt as kpulsed (see EventAction::WriteBeamOutLines)
+  if ((preFlags & kVolPulsedMag) && step->GetTrack()->GetParentID() == 0) {
+    fPulsedMagLossK[step->GetTrack()->GetTrackID()] +=
+      step->GetPreStepPoint()->GetKineticEnergy() - step->GetPostStepPoint()->GetKineticEnergy();
   }
 
   // Save MCTruth kinematics for physics processes (Bremsstrahlung, Bhabha, Annihilation) in Target

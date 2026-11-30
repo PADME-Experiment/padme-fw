@@ -96,7 +96,15 @@ public:
     auto it = fMylarIoniK.find(trackID);
     return it == fMylarIoniK.end() ? 0. : it->second;
   }
-  void ClearMylarBrem() { fMylarBremK.clear(); fMylarIoniK.clear(); } // clears both eBrem and eIoni
+  // 30/11/2026 kinetic energy lost by the primary in the steel of the pulsed magnet (vacuum chamber
+  // "PulsedFlangeFront", 57x18 mm hole, and yoke "PulsedIron"): Ekin_pre - Ekin_post summed over its
+  // steps there (continuous + discrete). It tags the vertical halo that grazes the top/bottom walls of
+  // the chamber (y = +-9 mm), loses a few MeV and still reaches flag 3 at the edges of y' vs y.
+  G4double GetPulsedMagLossK(G4int trackID) const {
+    auto it = fPulsedMagLossK.find(trackID);
+    return it == fPulsedMagLossK.end() ? 0. : it->second;
+  }
+  void ClearMylarBrem() { fMylarBremK.clear(); fMylarIoniK.clear(); fPulsedMagLossK.clear(); } // clears eBrem, eIoni and pulsed magnet loss
 
 
 private:
@@ -135,7 +143,8 @@ private:
     kVolWorld         = 1u<<4, // "World"
     kVolSACCry        = 1u<<5, // "SACCry"
     kVolKill          = 1u<<6, // BTF collimators SLTB2-5, LINAC wall and pipes: tracks killed on entry
-    kVolMylarFoil     = 1u<<7  // "BeamLineMylarWindow": Mylar foil of the BTF window (MR 27/11/2026)
+    kVolMylarFoil     = 1u<<7, // "BeamLineMylarWindow": Mylar foil of the BTF window (MR 27/11/2026)
+    kVolPulsedMag     = 1u<<8  // "PulsedFlangeFront", "PulsedIron": pulsed magnet chamber and yoke (30/11/2026)
   };
   unsigned int VolumeFlags(const G4VPhysicalVolume*);
   std::unordered_map<const G4VPhysicalVolume*,unsigned int> fVolumeFlags;
@@ -144,6 +153,7 @@ private:
 
   std::unordered_map<G4int,G4double> fMylarBremK; // MR 27/11/2026 see GetMylarBremK
   std::unordered_map<G4int,G4double> fMylarIoniK; // MR 27/11/2026 see GetMylarIoniK
+  std::unordered_map<G4int,G4double> fPulsedMagLossK; // 30/11/2026 see GetPulsedMagLossK
 
 private:
   double fSACEnergyThr;

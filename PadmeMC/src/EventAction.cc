@@ -1253,6 +1253,9 @@ std::string EventAction::FormatBeamOutLine(G4int flag, const G4ThreeVector& mom,
 // MR 27/11/2026 same mechanism for the ionisation: 14th column kioni, kinetic energy (MeV) of the
 //    eIoni delta electrons produced by that primary in the Mylar foil (SteppingAction::GetMylarIoniK);
 //    the 0/8 pair is written if kbrem > fMylarBremKThr or kioni > fMylarIoniKThr.
+// 30/11/2026 15th column kpulsed: kinetic energy (MeV) lost by that primary in the steel of the
+//    pulsed magnet, chamber and yoke (SteppingAction::GetPulsedMagLossK). These are the vertical
+//    halo positrons grazing the chamber walls at y = +-9 mm. It does not affect the 0/8 pair.
 void EventAction::WriteBeamOutLines(G4int eventID)
 {
   if (!fEnableBeamOut) return;
@@ -1272,8 +1275,10 @@ void EventAction::WriteBeamOutLines(G4int eventID)
     G4int tid = other.first;
     G4double kbrem = myStepping->GetMylarBremK(tid);
     G4double kioni = myStepping->GetMylarIoniK(tid); // MR 27/11/2026
+    G4double kpulsed = myStepping->GetPulsedMagLossK(tid); // 30/11/2026
     std::ostringstream ids;
-    ids << " " << eventID << " " << tid << " " << kbrem/CLHEP::MeV << " " << kioni/CLHEP::MeV << "\n";
+    ids << " " << eventID << " " << tid << " " << kbrem/CLHEP::MeV << " " << kioni/CLHEP::MeV
+        << " " << kpulsed/CLHEP::MeV << "\n";
     const std::string tail = ids.str();
 
     if (kbrem > fMylarBremKThr || kioni > fMylarIoniKThr) {

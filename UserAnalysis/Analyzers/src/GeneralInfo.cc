@@ -4,6 +4,8 @@
 #include "GeneralInfo.hh"
 #include "TMath.h"
 #include "OfflineServer.hh"
+#include "utlConfigParser.hh"
+
 
 GeneralInfo* GeneralInfo::fInstance = 0;
 
@@ -20,6 +22,14 @@ GeneralInfo::GeneralInfo(){
   fMe = 0.511;
   fMMViewLabel[0] = "Y"; // labels vs view
   fMMViewLabel[1] = "X"; // labels vs view
+  TString cfgFile = "config/UserAnalysis.conf";
+  fCfgParser = new utl::ConfigParser((const std::string)cfgFile.Data());
+  fApplyDataQuality = false;
+  TString cfgvalue = TString(fCfgParser->GetSingleArg("GENERAL", "ApplyDataQuality"));
+    if (cfgvalue.CompareTo("1") == 0)
+      fApplyDataQuality = true;
+    else
+      fApplyDataQuality = false;
 }
 
 GeneralInfo::~GeneralInfo(){}
@@ -124,13 +134,38 @@ Bool_t GeneralInfo::Init(PadmeAnalysisEvent* event, Int_t DBRunNumber){
   RetrieveDBInfo(trueRunNumber);
   
   EvalBeamProperties();
-
+  ReadDataQuality();
   return true;
 }
 
 //
 // Can potentially yield event-level beam information (should input PadmeAnalysisEvent* ).
 // 
+void GeneralInfo::ReadDataQuality(){
+
+if(fApplyDataQuality){
+    TString DQPath = TString(fCfgParser->GetSingleArg("GENERAL", "DQPath"));
+    std::ifstream infile(Form("%s/tobecut_%d.txt", DQPath.Data(), fDBRunNumber)); //not sure is handling merged runs correctly, but for now it is ok since we are not merging runs from reco level
+    
+    TString name;
+    int run, bin;
+    long long tStart, tStop;
+    double sigma;
+    std::cout << "******** DATA QUALITY APPLIED: Reading bad time intervals from file: " << Form("%s/tobecut_%d.txt", DQPath.Data(), fDBRunNumber) << std::endl;
+    if(infile.is_open()){
+      while (infile >> run >>name >> bin >> tStart >> tStop >> sigma) {
+          //std::cout<<run<<bin<<tStart<<tStop<<sigma<<std::endl;
+          // If the file contains multiple runs
+          if (run != fDBRunNumber){
+              std::cout << "ECalSel: Warning - Run number in bad intervals file (" << run << ") does not match current run number (" << fDBRunNumber << "). Skipping this entry." << std::endl;
+              continue;
+          }
+          fBadDQIntervals.push_back({tStart, tStop});
+      }
+    }
+  }
+}
+
 Bool_t GeneralInfo::Process(){ 
 
   //int runID = fRecoEvent->GetRunNumber();

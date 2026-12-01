@@ -1,6 +1,8 @@
 #include "OfflineServer.hh"
 #include <iostream>
 #include <fstream>
+#include <sstream>
+#include <string>
 #include "TMath.h"
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
 
@@ -56,7 +58,20 @@ OfflineServer::OfflineServer()
       rInfo.period>>rInfo.LGCorr;
     if(rInfo.RunID> 80000){ 
       inputDBFile>> rInfo.targetflag >> rInfo.ecalflag; //target in/out 1/0, ecal HV not ok/ok/partially ok during the run 0/1/2
-      if(rInfo.RunID< 90000) inputDBFile>> rInfo.TMMrunStartTime >> rInfo.TMMrunStopTime ; //BField in Tesla, only for runs with BField on
+      if(rInfo.RunID< 90000){
+        inputDBFile>> rInfo.TMMrunStartTime >> rInfo.TMMrunStopTime ;
+        // mean nPoT per bunch and mean ECal hit energy over PoT; 0 if absent
+        rInfo.periodMeanNPoT = 0.;
+        rInfo.periodMeanEHitOverPoT = 0.;
+        std::string rest;
+        std::getline(inputDBFile, rest);
+        std::istringstream restStream(rest);
+        float meanNPoT, meanEHitOverPoT;
+        if (restStream >> meanNPoT >> meanEHitOverPoT) {
+          rInfo.periodMeanNPoT = meanNPoT;
+          rInfo.periodMeanEHitOverPoT = meanEHitOverPoT;
+        }
+      }
     }
     //std::cout<<"Printing target and ecal flags: "<<rInfo.targetflag<<" "<< rInfo.ecalflag <<std::endl;
     // sets EOF flag if no value found

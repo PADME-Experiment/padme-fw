@@ -9,6 +9,7 @@
 #include "TObjArray.h"
 #include "TObjString.h"
 #include <string>
+#include "MCTruthECal.hh"
 #include <fstream>
 #include <sstream>
 #include <sys/stat.h>
@@ -131,7 +132,10 @@ Bool_t MCTruthImprovedECal::InitHistos(){
       // Distance true impact point vs reconstructed centroid given an associated cluster
       TString histoNamedRR = Form("InAccdRvsR_%s_%d",it->first.Data(),fpdgcodes[i]);
       TString histoNamedRDeadCell = Form("InAccdRvsdistanceToDeadCell_%s_%d",it->first.Data(),fpdgcodes[i]);
+      
       fHS->BookHisto2List("MCTruthImprovedECal",Form("%s_ass",histoNamedRR.Data()),ncells,0.,fXMax,100,-200.,200.);
+      fHS->BookHisto2List("MCTruthImprovedECal",Form("%s_recovery",histoNamedRR.Data()),ncells,0.,fXMax,100,-200.,200.);
+      printf(Form("%s_recovery",histoNamedRR.Data()));
       fHS->BookHisto2List("MCTruthImprovedECal",Form("%s_ass_siecalvtx",histoNamedRDeadCell.Data()),300,0.,fXMax,100,0.,300.);
       fHS->BookHisto2List("MCTruthImprovedECal",Form("%s_ass_noecalvtx",histoNamedRDeadCell.Data()),300,0.,fXMax,100,0.,300.);
       fHS->BookHisto2List("MCTruthImprovedECal",Form("XY_%s_%d_not_ass_siecalvtx",it->first.Data(),fpdgcodes[i]),ncells,fXMin,fXMax,ncells,fYMin,fYMax);
@@ -154,6 +158,31 @@ Bool_t MCTruthImprovedECal::Process(){
   }
 }
 
+Int_t MCTruthImprovedECal::IsInAcceptance(TMCVertex* mcVtx)
+{   Int_t pcleinacc=0;
+    TVector3 pclePos =mcVtx->GetPosition();
+    for(Int_t iO = 0; iO<mcVtx->GetNParticleOut(); iO++) {
+        TMCParticle* mcOPart = mcVtx->ParticleOut(iO);
+        TVector3 pcleMom =mcOPart->GetMomentum();
+        TLorentzVector pcle(pcleMom.X(),pcleMom.Y(),pcleMom.Z(),mcOPart->GetEnergy());
+        TVector3 VtxPosAtCalo;
+        
+        VtxPosAtCalo.SetZ(fGeneralInfo->GetCOG().Z());//-72.8); //removed 6.5X0 faccia calorimetro
+        VtxPosAtCalo.SetX(pclePos.X()+((pcleMom.X()/pcleMom.Z())*(VtxPosAtCalo.Z()-pclePos.Z())));
+        VtxPosAtCalo.SetY(pclePos.Y()+((pcleMom.Y()/pcleMom.Z())*(VtxPosAtCalo.Z()-pclePos.Z())));
+        
+        // acceptance condition: extrapolates to an ECal crystal
+        int icellX = (VtxPosAtCalo.X() - fXMin)/cellSize;//    VtxPosAtCalo.X()/cellSize + ncells/2;
+        int icellY = (VtxPosAtCalo.Y() - fYMin)/cellSize;//    VtxPosAtCalo.Y()/cellSize + ncells/2;
+        if(icellX>=ncells || icellX<0) continue;
+        if(icellY>=ncells || icellY<0) continue;
+        if(fCellMap[100*icellX+icellY]<=0) continue;
+        //SET_BIT(pcleinacc,iO);
+        pcleinacc |= (1<<iO);
+         
+      }
+      return pcleinacc;
+}
 
 
 Bool_t MCTruthImprovedECal::CorrelateVtxClu(){
@@ -237,7 +266,7 @@ Bool_t MCTruthImprovedECal::CorrelateVtxClu(){
       double minTrueEnergy = 10.;
       if (fCellMap[100*(int)((ecalvtxPositionCorr.X()-fXMin)/cellSize)+(int)((ecalvtxPositionCorr.Y()-fYMin)/cellSize)]==2) perplimit = 30.;
       if(cluDiff.Perp()<perplimit) fHS->FillHisto2List("MCTruthImprovedECal",Form("DTVsECluVtx_type%d",ecalvtxtype), mcVtx->ParticleOut(0)->GetEnergy(),cluTime-ecalVtxTime,1.);
-      if (TMath::Abs(cluTime-ecalVtxTime) < 5. && cluDiff.Perp() < perplimit && (ecalvtxtype ==0 && mcVtx->ParticleOut(0)->GetEnergy() > minTrueEnergy)) {
+      if (TMath::Abs(cluTime-ecalVtxTime) < 5. && cluDiff.Perp() < perplimit && ((ecalvtxtype ==0 && mcVtx->ParticleOut(0)->GetEnergy() > minTrueEnergy)|| ecalvtxtype==1) ) {
 	fHS->FillHisto2List("MCTruthImprovedECal",Form("YvsX_type%d",ecalvtxtype),cluPos.X(),cluPos.Y(),1.);
 	fHS->FillHisto2List("MCTruthImprovedECal",Form("YvsX_weightdx_type%d",ecalvtxtype),cluPos.X(),cluPos.Y(),cluPos.X()-ecalvtxPosition.X());
 	fHS->FillHisto2List("MCTruthImprovedECal",Form("YvsX_weightdy_type%d",ecalvtxtype),cluPos.X(),cluPos.Y(),cluPos.Y()-ecalvtxPosition.Y());
@@ -356,8 +385,24 @@ Bool_t MCTruthImprovedECal::CorrelateVtxClu(){
 	    if (distanceToDeadCell_temp < distanceToDeadCell) {
 	      distanceToDeadCell = distanceToDeadCell_temp;
 	    }
-
 	  }
+    if(MCTruthECal::GetInstance()->GetCluFromPcle(iV,iO)!=-1) {
+        TRecoVCluster* clu = fECal_clEvent->Element((int)MCTruthECal::GetInstance()->GetCluFromPcle(iV,iO));
+        TVector3 cluPos(clu->GetPosition().X(),clu->GetPosition().Y(),fGeneralInfo->GetCOG().Z()); 
+          TVector3 cluDir = cluPos-fGeneralInfo->GetTargetPos(); // direction of the cluster wrt the target
+          cluDir *= (1./cluDir.Mag()); // normalize vector
+          TVector3 diffRecoTrue = cluPos;
+          diffRecoTrue -= VtxPosAtCalo;
+          // component along reco distance
+          double parallelComp = diffRecoTrue.Dot(cluDir);
+          // ortogonal component
+          TVector3 ortogonalComp = diffRecoTrue;
+          ortogonalComp -= parallelComp*cluDir;
+          double ortogonalDist = ortogonalComp.Mag();
+          TVector3 crosso = ortogonalComp.Cross(cluDir);
+          if (crosso.Z() > 0) ortogonalDist *= -1; // shift towards "closing" to the IP
+          fHS->FillHisto2List("MCTruthImprovedECal",Form("InAccdRvsR_%s_%d_recovery",processName.Data(),pdgcode),cluPos.Perp(),ortogonalDist);
+      }
 	} else { // some particle entered the ECal
 	  // evaluate minimum distance from any deadcell of the particles that entered the ecal
 	  for (std::vector<Int_t>::iterator itvtx = ecalvtxids.begin(); itvtx != ecalvtxids.end(); ++itvtx) {
@@ -426,25 +471,37 @@ Bool_t MCTruthImprovedECal::CorrelateVtxClu(){
     }
   }
 
-  
+  MCTruthECal* oldTruth = MCTruthECal::GetInstance();
+  for (int h1 = 0; h1 < fECal_clEvent->GetNElements(); ++h1) {
+    if (CluKeyMap.find(h1) != CluKeyMap.end()) continue;   // already matched by Improved
+    int vtx = oldTruth->GetVtxFromCluID(h1);
+    if (vtx < 0) continue;                                 // also unmatched in ECalSel
+    std::vector<Int_t> pcles = oldTruth->GetPcleFromCluID(h1);
+    int pcle = pcles.empty() ? -1 : pcles[0];
+    insertMatching(vtx, h1, vtx, pcle, 2);                 // type 2 = recovered
+    // fill your "_recovery" histo here
+  }
   return true;
 }
-Int_t MCTruthImprovedECal::AssignProcessID(TString procname){
+Int_t MCTruthImprovedECal::AssignProcessID(TMCVertex* mcVtx){
+  TString procname = mcVtx->GetProcess();
+  Int_t inAcc = IsInAcceptance(mcVtx);
   Int_t procID =0;
-    if(procname =="eBrem"){
+  if(inAcc >=3){
+   if(procname =="eIoni"){ 
       procID = 1;
-      }else if(procname =="eIoni"){ 
-      procID = 2;
       }else if(procname=="annihil"){
-      procID = 3;
+      procID = 2;
       }else if (procname=="Bhabha"){
-      procID = 4;  
+      procID = 3;  
       }else if (procname=="Babayaga"){
-      procID = 5;
+      procID = 4;
       }else if(procname=="BabayagaGG"){
-      procID = 6;
+      procID = 5;
       }
+    }
       return procID;
+
 }
 
 //Int_t MCTruthImprovedECal::GetVtxFromCluID(Int_t CluId){

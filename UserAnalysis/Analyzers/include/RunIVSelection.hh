@@ -46,10 +46,7 @@ struct SelectedEvent{
   Double_t trackInter[2][2]; // intercept of the track
 };
 
-struct BadDQTimeInterval {
-    long long tStart;
-    long long tStop;
-};
+
 
 class RunIVSelection : public TObject
 {
@@ -104,7 +101,6 @@ private:
   Bool_t fisMC;
   Bool_t  fHistoMode;
   TString InputHistofile;
-  std::vector<BadDQTimeInterval> fBadDQIntervals;
   Bool_t fApplyDataQuality;
   TTree* ftree;
   SelectedEvent* selev;

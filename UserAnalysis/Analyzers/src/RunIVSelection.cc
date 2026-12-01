@@ -57,25 +57,7 @@ Bool_t RunIVSelection::Init(PadmeAnalysisEvent *event, Bool_t fHistoModeVal, TSt
   fHistoMode = fHistoModeVal;
   InputHistofile = InputHistofileVal;
 
-  if(fApplyDataQuality){
-    TString DQPath = TString(fCfgParser->GetSingleArg("GENERAL", "DQPath"));
-    std::ifstream infile(Form("%s/tobecut_%d.txt", DQPath.Data(), fGeneralInfo->GetRunNumberFromDB())); //not sure is handling merged runs correctly, but for now it is ok since we are not merging runs from reco level
-    
-    TString name;
-    int run, bin;
-    long long tStart, tStop;
-    double sigma;
-    std::cout << "******** DATA QUALITY APPLIED: Reading bad time intervals from file: " << Form("%s/tobecut_%d.txt", DQPath.Data(), fGeneralInfo->GetRunNumberFromDB()) << std::endl;
-    while (infile >> run >>name >> bin >> tStart >> tStop >> sigma) {
-        //std::cout<<run<<bin<<tStart<<tStop<<sigma<<std::endl;
-        // If the file contains multiple runs
-        if (run != fGeneralInfo->GetRunNumberFromDB()){
-            std::cout << "ECalSel: Warning - Run number in bad intervals file (" << run << ") does not match current run number (" << fGeneralInfo->GetRunNumberFromDB() << "). Skipping this entry." << std::endl;
-            continue;
-        }
-        fBadDQIntervals.push_back({tStart, tStop});
-    }
-  }
+  
   InitHistos();
   return true;
 }
@@ -246,19 +228,7 @@ Bool_t RunIVSelection::SelectTwoClusters(){
     TVector2 cog((cluEnergy[0] * cluPos[0] + cluEnergy[1] * cluPos[1]).X() / (cluEnergy[0] + cluEnergy[1]),(cluEnergy[0] * cluPos[0] + cluEnergy[1] * cluPos[1]).Y() / (cluEnergy[0] + cluEnergy[1]));
     fhSvcVal->FillHisto2List("RunIVSelection", Form("ECal_TC_DTHEVsDPHIAbs"),fabs(labMomentaCM[0].Vect().Phi() - labMomentaCM[1].Vect().Phi()), labMomentaCM[0].Vect().Theta() + labMomentaCM[1].Vect().Theta(), 1.);
     //for MC events looks for MCTruth information in the improved version
-    TString processSelected[2];
-    bool processFound[2] = {false, false};
-    Int_t ecalvtxid[2] = {-1, -1};
-    if(fisMC){
-      for(int i=0; i<2; i++){
-        int clusid = i==0 ? clupairs->first : clupairs->second;
-        ecalvtxid[i] = fMCTruthECalImproved->GetECalVtxFromCluID(clusid);
-        if(fMCTruthECalImproved->GetOriginalVtxFromECalVtxID(ecalvtxid[i])!= -1){
-          processSelected[i] = fEvent->MCTruthEvent->Vertex(fMCTruthECalImproved->GetOriginalVtxFromECalVtxID(ecalvtxid[i]))->GetProcess();
-          processFound[i] = true;
-        }
-      }
-    }
+   
     //Time coincidence cut
     if(fabs(cluTime[0]-cluTime[1]) > fMaxTimeDistance) continue;
     fhSvcVal->FillHisto2List("RunIVSelection", Form("ECal_TC_DTHEVsDPHIAbs_dt"),fabs(labMomentaCM[0].Vect().Phi() - labMomentaCM[1].Vect().Phi()), labMomentaCM[0].Vect().Theta() + labMomentaCM[1].Vect().Theta(), 1.);
@@ -335,18 +305,32 @@ Bool_t RunIVSelection::SelectTwoClusters(){
     selev->processID[0]=0;
     selev->processID[1]= 0;
     //ADD MCTruth association 
-    if(fisMC){  
-      for(int i =0; i<2; i++){
-        if(processFound[i]){
-          selev->processID[i] = fMCTruthECalImproved->AssignProcessID(processSelected[i]);
-          TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(ecalvtxid[i]);
-          TMCParticle* pcleOut = mcVtx->ParticleOut(0); //for ecal type vertices the first particle is the one going to the ecal
+    if(fisMC){
+      for(int i=0; i<2; i++){
+        int clusid    = i==0 ? clupairs->first : clupairs->second;
+        int ecalvtxid = fMCTruthECalImproved->GetECalVtxFromCluID(clusid);
+        int origvtx   = fMCTruthECalImproved->GetVtxFromCluID(clusid); // original vertex, any match type
+        if(origvtx < 0 || ecalvtxid < 0) continue; // cluster not identified
+        bool recovered = (ecalvtxid == origvtx); // type 2: recovered from MCTruthECal, ecalvtxid stored = original vtx
+
+        selev->processID[i] = fMCTruthECalImproved->AssignProcessID(fEvent->MCTruthEvent->Vertex(origvtx));
+        TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(ecalvtxid);
+        TMCParticle* pcleOut = nullptr;
+        if(recovered){
+          int pcle = fMCTruthECalImproved->GetOriginalPcleFromCluID(clusid);
+          if(pcle < 0 || pcle >= mcVtx->GetNParticleOut()) continue; // invalid particle index: keep processID, no kinematics
+          pcleOut = mcVtx->ParticleOut(pcle);
+          // extrapolate the original particle to the ECal
+          TVector3 v = mcVtx->GetPosition(), p = pcleOut->GetMomentum();
+          double z = fGeneralInfo->GetCOG().Z();
+          selev->truePos[i].Set(v.X() + p.X()/p.Z()*(z - v.Z()), v.Y() + p.Y()/p.Z()*(z - v.Z()));
+        } else {
+          pcleOut = mcVtx->ParticleOut(0); // for ecal type vertices the first particle is the one going to the ecal
           selev->truePos[i].Set(mcVtx->GetPosition().X(), mcVtx->GetPosition().Y());
-          selev->trueLabP[i].SetVectM(pcleOut->GetMomentum(), 0.);
-          selev->trueCMP[i].SetVectM(pcleOut->GetMomentum(), 0.);
-          selev->trueCMP[i].Boost(-fGeneralInfo->GetBoost());
-          //aggiungo la proiettata?
-          }
+        }
+        selev->trueLabP[i].SetVectM(pcleOut->GetMomentum(), 0.);
+        selev->trueCMP[i].SetVectM(pcleOut->GetMomentum(), 0.);
+        selev->trueCMP[i].Boost(-fGeneralInfo->GetBoost());
       }
     }
 
@@ -375,10 +359,10 @@ Bool_t RunIVSelection::Process()
   fSigmaDTheta = 0.1105; //rad
   fSigmaCut = 5.;
   long long t = (long long)fEvent->RecoEvent->GetEventTime().GetSec();
-
+  fisMC = fEvent->RecoEvent->GetEventStatusBit(TRECOEVENT_STATUSBIT_SIMULATED);
   bool reject = false;
-  if(fApplyDataQuality){
-    for (const auto &interval : fBadDQIntervals) {
+  if(fApplyDataQuality && !fisMC){
+    for (const auto &interval : fGeneralInfo->GetBadDQTimeIntervals()) {
         if (t >= interval.tStart && t < interval.tStop) {
             reject = true;
             break;
@@ -386,11 +370,11 @@ Bool_t RunIVSelection::Process()
     }
 
     if (reject)
-        { std::cout << "ECalSel: Event rejected due to bad time interval. Event time: " << t << std::endl;
+        { //std::cout << "ECalSel: Event rejected due to bad time interval. Event time: " << t << std::endl;
           return false;
         }
   }
-  fisMC = fEvent->RecoEvent->GetEventStatusBit(TRECOEVENT_STATUSBIT_SIMULATED);
+  
   if (fisMC)
     NSignalBhabha();
 

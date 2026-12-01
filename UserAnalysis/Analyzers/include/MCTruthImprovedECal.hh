@@ -33,7 +33,9 @@ public:
   Bool_t Finalize();
   Bool_t CorrelateVtxClu();
   Bool_t TagAndProbeFromVertex();
-  Int_t AssignProcessID(TString procname);
+  Int_t AssignProcessID(TMCVertex* mcVtx);
+  Int_t IsInAcceptance(TMCVertex* mcVtx);
+
 
   void insertMatchingVtxPcleToEcalvtx(Int_t ecalvtxid, Int_t originalvtxid, Int_t originalpcleout){
     // find vector of ecalvtxids given vtx, pcle 
@@ -114,7 +116,11 @@ public:
     }
     return -1;
   }
-
+  Int_t GetOriginalPcleFromCluID(Int_t cluid){ //returns the particle index (in the original vertex) associated to a cluster
+    auto itclu = CluKeyMap.find(cluid);
+    if (itclu == CluKeyMap.end()) return -1;
+    return itclu->second.front().originalpcleout;
+  }
   Int_t GetOriginalVtxFromECalVtxID(Int_t ecalvtxid){ //returns a sigle original vertex associated to an ECal vertex
     std::map<Int_t, std::vector<MatchingStruct>>::iterator it;
     for (it = VtxKeyMap.begin(); it != VtxKeyMap.end(); it++){

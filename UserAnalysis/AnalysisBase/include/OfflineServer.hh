@@ -52,6 +52,8 @@ struct RunInfo{
   int targetflag;
   int ecalflag;
   float BField;
+  float periodMeanNPoT;        // mean of the nPoT distribution of the run period
+  float periodMeanEHitOverPoT; // mean ECal hit energy over PoT of the run period
 };
   
 class OfflineServer
@@ -86,6 +88,8 @@ public:
   float getQuadrantTempCorr(int runID, int quad){if (runIndex[runID] == -1 || quad < 0 || quad > 3) {return 0;} return runInfos.at(runIndex[runID]).quadrantTempCorr[quad];} //a.u.
   int getPeriod(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).period;} //a.u.
   float getLGCorr(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).LGCorr;} //a.u.
+  float getPeriodMeanNPoT(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).periodMeanNPoT;} //PoT per bunch
+  float getPeriodMeanEHitOverPoT(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).periodMeanEHitOverPoT;} //a.u.
   int getecalflag(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).ecalflag;} //a.u.
   int gettargetflag(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).targetflag;} //a.u.
   int getBField(int runID){if (runIndex[runID] == -1) {return 0;} return runInfos.at(runIndex[runID]).BField;} //T.

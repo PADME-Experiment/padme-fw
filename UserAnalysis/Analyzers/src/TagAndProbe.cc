@@ -209,21 +209,39 @@ Int_t TagAndProbe::TagAndProbeSelection()
     // MC Truth
     *tpEvent = TagAndProbeEvent{};
     tpEvent->cluProcess[0] = 0;
-    TString processSelected = "";
-    Int_t ecalvtxid_tag = -1;
     if (fisMC)
     {
-      ecalvtxid_tag = fMCTruthImprovedECal->GetECalVtxFromCluID(h1);
-      if (fMCTruthImprovedECal->GetOriginalVtxFromECalVtxID(ecalvtxid_tag) != -1)
+      int ecalvtxid_tag = fMCTruthImprovedECal->GetECalVtxFromCluID(h1);
+      int origvtx_tag   = fMCTruthImprovedECal->GetVtxFromCluID(h1); // original vertex, any match type
+      if (origvtx_tag >= 0 && ecalvtxid_tag >= 0)
       {
-        processSelected = fEvent->MCTruthEvent->Vertex(fMCTruthImprovedECal->GetOriginalVtxFromECalVtxID(ecalvtxid_tag))->GetProcess();
-        tpEvent->cluProcess[0] = fMCTruthImprovedECal->AssignProcessID(processSelected);
+        bool recovered = (ecalvtxid_tag == origvtx_tag); // type 2: recovered from MCTruthECal, ecalvtxid stored = original vtx
+        tpEvent->cluProcess[0] = fMCTruthImprovedECal->AssignProcessID(fEvent->MCTruthEvent->Vertex(origvtx_tag));
         TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(ecalvtxid_tag);
-        TMCParticle *pcleOut = mcVtx->ParticleOut(0); // for ecal type vertices the first particle is the one going to the ecal
-        tpEvent->truePos[0].SetXYZ(mcVtx->GetPosition().X(), mcVtx->GetPosition().Y(), fGeneralInfo->GetCOG().Z());
-        tpEvent->trueLabP[0].SetVectM(pcleOut->GetMomentum(), 0.);
-        tpEvent->trueCMP[0].SetVectM(pcleOut->GetMomentum(), 0.);
-        tpEvent->trueCMP[0].Boost(-fGeneralInfo->GetBoost());
+        TMCParticle *pcleOut = nullptr;
+        if (recovered)
+        {
+          int pcle = fMCTruthImprovedECal->GetOriginalPcleFromCluID(h1);
+          if (pcle >= 0 && pcle < mcVtx->GetNParticleOut())
+          {
+            pcleOut = mcVtx->ParticleOut(pcle);
+            // extrapolate the original particle to the ECal
+            TVector3 v = mcVtx->GetPosition(), p = pcleOut->GetMomentum();
+            double z = fGeneralInfo->GetCOG().Z();
+            tpEvent->truePos[0].SetXYZ(v.X() + p.X() / p.Z() * (z - v.Z()), v.Y() + p.Y() / p.Z() * (z - v.Z()), z);
+          }
+        }
+        else
+        {
+          pcleOut = mcVtx->ParticleOut(0); // for ecal type vertices the first particle is the one going to the ecal
+          tpEvent->truePos[0].SetXYZ(mcVtx->GetPosition().X(), mcVtx->GetPosition().Y(), fGeneralInfo->GetCOG().Z());
+        }
+        if (pcleOut)
+        {
+          tpEvent->trueLabP[0].SetVectM(pcleOut->GetMomentum(), 0.);
+          tpEvent->trueCMP[0].SetVectM(pcleOut->GetMomentum(), 0.);
+          tpEvent->trueCMP[0].Boost(-fGeneralInfo->GetBoost());
+        }
       }
     }
 
@@ -319,22 +337,40 @@ Int_t TagAndProbe::TagAndProbeSelection()
 
       if (fabs(fabs(labMomentaCM[0].Vect().Phi() - labMomentaCM[1].Vect().Phi()) - fMeanDPhi) > fSigmaDPhi * fSigmaCut)
         continue; // tag and probe selection on phi
-      TString processSelectedProbe = "";
-      Int_t ecalvtxid_probe = -1;
       tpEvent->cluProcess[1] = 0;
       if (fisMC)
       {
-        ecalvtxid_probe = fMCTruthImprovedECal->GetECalVtxFromCluID(h2);
-        if (fMCTruthImprovedECal->GetOriginalVtxFromECalVtxID(ecalvtxid_probe) != -1)
+        int ecalvtxid_probe = fMCTruthImprovedECal->GetECalVtxFromCluID(h2);
+        int origvtx_probe   = fMCTruthImprovedECal->GetVtxFromCluID(h2); // original vertex, any match type
+        if (origvtx_probe >= 0 && ecalvtxid_probe >= 0)
         {
-          processSelectedProbe = fEvent->MCTruthEvent->Vertex(fMCTruthImprovedECal->GetOriginalVtxFromECalVtxID(ecalvtxid_probe))->GetProcess();
-          tpEvent->cluProcess[1] = fMCTruthImprovedECal->AssignProcessID(processSelectedProbe);
+          bool recovered = (ecalvtxid_probe == origvtx_probe); // type 2: recovered from MCTruthECal, ecalvtxid stored = original vtx
+          tpEvent->cluProcess[1] = fMCTruthImprovedECal->AssignProcessID(fEvent->MCTruthEvent->Vertex(origvtx_probe));
           TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(ecalvtxid_probe);
-          TMCParticle *pcleOut = mcVtx->ParticleOut(0); // for ecal type vertices the first particle is the one going to the ecal
-          tpEvent->truePos[1].SetXYZ(mcVtx->GetPosition().X(), mcVtx->GetPosition().Y(), fGeneralInfo->GetCOG().Z());
-          tpEvent->trueLabP[1].SetVectM(pcleOut->GetMomentum(), 0.);
-          tpEvent->trueCMP[1].SetVectM(pcleOut->GetMomentum(), 0.);
-          tpEvent->trueCMP[1].Boost(-fGeneralInfo->GetBoost());
+          TMCParticle *pcleOut = nullptr;
+          if (recovered)
+          {
+            int pcle = fMCTruthImprovedECal->GetOriginalPcleFromCluID(h2);
+            if (pcle >= 0 && pcle < mcVtx->GetNParticleOut())
+            {
+              pcleOut = mcVtx->ParticleOut(pcle);
+              // extrapolate the original particle to the ECal
+              TVector3 v = mcVtx->GetPosition(), p = pcleOut->GetMomentum();
+              double z = fGeneralInfo->GetCOG().Z();
+              tpEvent->truePos[1].SetXYZ(v.X() + p.X() / p.Z() * (z - v.Z()), v.Y() + p.Y() / p.Z() * (z - v.Z()), z);
+            }
+          }
+          else
+          {
+            pcleOut = mcVtx->ParticleOut(0); // for ecal type vertices the first particle is the one going to the ecal
+            tpEvent->truePos[1].SetXYZ(mcVtx->GetPosition().X(), mcVtx->GetPosition().Y(), fGeneralInfo->GetCOG().Z());
+          }
+          if (pcleOut)
+          {
+            tpEvent->trueLabP[1].SetVectM(pcleOut->GetMomentum(), 0.);
+            tpEvent->trueCMP[1].SetVectM(pcleOut->GetMomentum(), 0.);
+            tpEvent->trueCMP[1].Boost(-fGeneralInfo->GetBoost());
+          }
         }
       }
       tpEvent->HasProbe = 1;

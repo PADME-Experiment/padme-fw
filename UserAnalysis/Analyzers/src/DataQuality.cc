@@ -52,9 +52,19 @@ Bool_t DataQuality::Init(PadmeAnalysisEvent* event,  Bool_t fHistoModeVal, TStri
 
   const int nObservables = 9;
   TString obsNames[nObservables] = {"POT","ECalHitOverPOT","POTBunchLength","LGPed","POTTarg", "TargXCharge", "TargYCharge", "QLED_LG1", "QLED_LG2"};
-  double reject_below[nObservables] = {1500, 0.8, 150, 3708, 0., 0., -4000., 0., 0.}; //should be taken from db
-  double reject_above[nObservables] = {5000, 1.5, 300, 3712, 4000.,  4000., 4000., 4000., 4000.}; ////should be taken from db
+  double reject_below[nObservables] = {1500, 0.8, 150, 3600, 0., 0., -4000., 0., 0.}; //should be taken from db
+  double reject_above[nObservables] = {5000, 1.5, 300, 4086, 4000.,  4000., 4000., 4000., 4000.}; ////should be taken from db
   UInt_t triggerMaskAvail[nObservables] = {1, 1, 1, 1, 1,  1, 1, 4,4}; 
+  if(OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun) >0){
+    reject_below[0]= OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun)*0.5;
+    reject_above[0]= OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun)/0.7;
+  } 
+  if(OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)>0){
+    reject_below[1]= OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)- OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)*0.10;
+    reject_above[1]= OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)+OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)*0.10;
+  }
+
+
   for (int i=0; i<nObservables; i++){
     observable obsn;
     obsn.name = obsNames[i].Data();
@@ -103,8 +113,23 @@ Bool_t DataQuality::InitHistos(Int_t nRun){
 
 Bool_t DataQuality::Process(){
 
+  
   UInt_t trigMask = fEvent->RecoEvent->GetTriggerMask();
   long long int fTimeStamp =(long long int) fEvent->RecoEvent->GetEventTime().GetSec();
+  bool reject = false;
+  if(fApplyDataQuality){
+    for (const auto &interval : fGeneralInfo->GetBadDQTimeIntervals()) {
+        if (fTimeStamp >= interval.tStart && fTimeStamp < interval.tStop) {
+            reject = true;
+            break;
+        }
+    }
+
+    if (reject)
+        { //std::cout << "ECalSel: Event rejected due to bad time interval. Event time: " << t << std::endl;
+          return false;
+        }
+  }
   int TimeBinVal =(int) (fTimeStamp - fGeneralInfo->GetRunStartTime())/ fTimeBin;
   // if(TMath::Abs(TimeBinVal-28900)<1000) std::cout<<"LOOK HERE"<<std::endl;
   int TimeBinValCoarse =(int) (fTimeStamp - fGeneralInfo->GetRunStartTime())/ fTimeBinCoarse;
@@ -361,7 +386,8 @@ if(fHistoMode && !fGeneralInfo->isMC()){
               long long tStop  = tStart + (long long)fTimeBin;
                //std::cout<<"Removing yvalrm:"<<yvalrm<<" xvalrm: "<<xvalrm<<" Point: "<<obsplotMeanNoBeamDown->GetN()<<std::endl;
               if(!fApplyDataQuality && tobecut.is_open()) tobecut<<fNRun<<"\t"<< iter->name<<"\t"<<(int) xvalrm/fTimeBin<<"\t"<<tStart<<"\t"<<tStop<<"\t"<<" -1"<<std::endl;
-              continue;}
+              continue;
+            }
             int Npointnobd= obsplotMeanNoBeamDown->GetN();
 
             //std::cout<<iprm<<" "<<Npointnobd<<std::endl;

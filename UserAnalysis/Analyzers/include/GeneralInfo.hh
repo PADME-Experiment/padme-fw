@@ -28,7 +28,10 @@ struct MMchInfo{
   int otherview;
   int packed;
 };
-
+struct BadDQTimeInterval {
+    long long tStart;
+    long long tStop;
+};
 class GeneralInfo : public TObject
 {
 
@@ -114,6 +117,9 @@ public:
   
   MMchInfo DecodeMMChannel(int);
   TString GetMMViewLabel(int view){TString retstr(Form("%s",fMMViewLabel[view].Data())); return retstr;} // for view = 0, return "Y"; for view = 1 returns "X"
+
+  std::vector<BadDQTimeInterval> GetBadDQTimeIntervals(){if (fBadDQIntervals.size()) return fBadDQIntervals; else return {};}
+  
 protected:
   TRecoEvent* fRecoEvent;
 
@@ -123,6 +129,7 @@ private:
   void EvalBeamProperties();
   void PrintBeamProperties(int);
   void RetrieveDBInfo(int);
+  void ReadDataQuality();
 
   // event-by-event quantities
 
@@ -212,5 +219,11 @@ private:
   double fMMResZ;
   
   TString fMMViewLabel[2]; // labels vs view
+
+  std::vector<BadDQTimeInterval> fBadDQIntervals; //data quality
+  utl::ConfigParser* fCfgParser;
+  Bool_t fApplyDataQuality;
+
+
 };
 #endif

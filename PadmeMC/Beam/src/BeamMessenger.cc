@@ -18,6 +18,7 @@
 
 #include "BeamGenerator.hh"
 #include "BeamParameters.hh"
+#include <sstream>
 
 BeamMessenger::BeamMessenger(BeamGenerator* bgen)
  :fBeamGenerator(bgen)
@@ -431,6 +432,35 @@ BeamMessenger::BeamMessenger(BeamGenerator* bgen)
   fSetBeamInputFirstEntryCmd->SetRange("BIFE >= 0");
   fSetBeamInputFirstEntryCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  fSetBeamBkgParamModeCmd = new G4UIcmdWithAString("/beam/bkg_param_mode",this);
+  fSetBeamBkgParamModeCmd->SetGuidance("Use of the beam background parametrization with /beam/input_file_on:");
+  fSetBeamBkgParamModeCmd->SetGuidance("  off     : TTree entries used as they are (default)");
+  fSetBeamBkgParamModeCmd->SetGuidance("  replace : entries with lossPulsed>0, lossBrem>1 or losseIoni>1 are replaced by an event");
+  fSetBeamBkgParamModeCmd->SetGuidance("            generated from the parametrization of the same component");
+  fSetBeamBkgParamModeCmd->SetGuidance("  norm    : flagged entries are dropped, background events are generated with the");
+  fSetBeamBkgParamModeCmd->SetGuidance("            fractions of the parameter file, or of /beam/bkg_fraction, /beam/bkg_scale");
+  fSetBeamBkgParamModeCmd->SetParameterName("BBPM",false);
+  fSetBeamBkgParamModeCmd->SetCandidates("off replace norm");
+  fSetBeamBkgParamModeCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetBeamBkgParamFilenameCmd = new G4UIcmdWithAString("/beam/bkg_param_file",this);
+  fSetBeamBkgParamFilenameCmd->SetGuidance("Set the beam background parameter file (bkgParam_E<energy>MeV_flag<flag>.txt).");
+  fSetBeamBkgParamFilenameCmd->SetParameterName("BBPF",false);
+  fSetBeamBkgParamFilenameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetBeamBkgFractionCmd = new G4UIcmdWithAString("/beam/bkg_fraction",this);
+  fSetBeamBkgFractionCmd->SetGuidance("Set the fraction of all beam particles of one background component (mode norm),");
+  fSetBeamBkgFractionCmd->SetGuidance("e.g. '/beam/bkg_fraction brem 1.5e-3'; 0 switches the component off.");
+  fSetBeamBkgFractionCmd->SetGuidance("Components not set keep the fraction of the parameter file. Can be repeated.");
+  fSetBeamBkgFractionCmd->SetParameterName("BBFR",false);
+  fSetBeamBkgFractionCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetBeamBkgScaleCmd = new G4UIcmdWithAString("/beam/bkg_scale",this);
+  fSetBeamBkgScaleCmd->SetGuidance("Scale the measured fraction of one background component (mode norm),");
+  fSetBeamBkgScaleCmd->SetGuidance("e.g. '/beam/bkg_scale eIoni 2'; 0 switches the component off. Can be repeated.");
+  fSetBeamBkgScaleCmd->SetParameterName("BBSC",false);
+  fSetBeamBkgScaleCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
 }
 
 BeamMessenger::~BeamMessenger()
@@ -504,6 +534,10 @@ BeamMessenger::~BeamMessenger()
   delete fSetBeamInputTreeNameCmd;
   delete fSetBeamInputFlagCmd;
   delete fSetBeamInputFirstEntryCmd;
+  delete fSetBeamBkgParamModeCmd;
+  delete fSetBeamBkgParamFilenameCmd;
+  delete fSetBeamBkgFractionCmd;
+  delete fSetBeamBkgScaleCmd;
 
   delete fBeamGeneratorDir;
 
@@ -748,6 +782,23 @@ void BeamMessenger::SetNewValue(G4UIcommand* cmd, G4String par)
   else if ( cmd == fSetBeamInputFirstEntryCmd )
     fBeamParameters->SetBeamInputFirstEntry(fSetBeamInputFirstEntryCmd->GetNewIntValue(par));
 
+  else if ( cmd == fSetBeamBkgParamModeCmd )
+    fBeamParameters->SetBeamBkgParamMode(par);
+
+  else if ( cmd == fSetBeamBkgParamFilenameCmd )
+    fBeamParameters->SetBeamBkgParamFilename(par);
+
+  else if ( cmd == fSetBeamBkgFractionCmd || cmd == fSetBeamBkgScaleCmd ) {
+    std::istringstream is(par);
+    G4String name; G4double v; std::string extra;
+    if (!(is >> name >> v) || (is >> extra) || v < 0.) {
+      G4cerr << "BeamMessenger - ERROR - " << cmd->GetCommandPath()
+             << " needs '<component> <value>' with value >= 0, got '" << par << "'" << G4endl;
+      return;
+    }
+    fBeamParameters->AddBeamBkgNormOverride(name,v,cmd == fSetBeamBkgScaleCmd);
+  }
+
 }
 
 G4String BeamMessenger::GetCurrentValue(G4UIcommand* cmd)
@@ -899,6 +950,11 @@ G4String BeamMessenger::GetCurrentValue(G4UIcommand* cmd)
   else if ( cmd == fSetBeamInputFirstEntryCmd )
     cv = fSetBeamInputFirstEntryCmd->ConvertToString(fBeamParameters->GetBeamInputFirstEntry());
 
+  else if ( cmd == fSetBeamBkgParamModeCmd )
+    cv = fBeamParameters->GetBeamBkgParamMode();
+
+  else if ( cmd == fSetBeamBkgParamFilenameCmd )
+    cv = fBeamParameters->GetBeamBkgParamFilename();
   return cv;
 
 }

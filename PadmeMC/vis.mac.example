@@ -247,6 +247,15 @@
 #/beam/input_file_tree BeamFlag
 #/beam/input_file_flag 3
 #/beam/input_file_first_entry 0
+# Beam background components (brem, eIoni, pulsed) from the parametrization (needs /beam/input_file_on true)
+# mode off: TTree entries as they are; replace: flagged entries (lossPulsed>0, lossBrem>1, losseIoni>1)
+# regenerated from the parametrization; norm: flagged entries dropped, background generated with the fractions below
+#/beam/bkg_param_mode replace
+#/beam/bkg_param_file /data9Vd1/padme/dimeco/RunIV/bkgparam/bkgParam_E271.30MeV_flag3.txt
+# norm mode only: fraction of all beam particles / factor on the measured fraction (0 = off); not set = measured
+#/beam/bkg_fraction brem 1.5e-3
+#/beam/bkg_scale eIoni 2
+#/beam/bkg_fraction pulsed 0
 
 #/beam/n_e+_per_bunch 25000
 #/beam/n_e+_poisson_on true

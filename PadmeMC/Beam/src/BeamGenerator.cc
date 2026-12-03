@@ -296,7 +296,7 @@ void BeamGenerator::GeneratePrimaryPositron()
     G4ThreeVector beam_dir = bpar->GetBeamDirection().unit();
     BeamFileParticle part;
     BeamFileReader::GetInstance()->GetNextParticle(part);
-    G4cout<<"before dir x,y,z: "<< part.mom.x() << " "<<part.mom.y() <<" "<<part.mom.z()<<G4endl; 
+    //G4cout<<"before dir x,y,z: "<< part.mom.x() << " "<<part.mom.y() <<" "<<part.mom.z()<<G4endl; 
     G4ThreeVector checkrotation;
     // G4ThreeVector beamMomCopy = part.mom;
     checkrotation.setX(-beam_dir.y());

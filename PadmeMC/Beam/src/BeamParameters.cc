@@ -103,6 +103,9 @@ BeamParameters::BeamParameters()
   fBeamInputFlag = 3;
   fBeamInputFirstEntry = 0;
 
+  fBeamBkgParamMode = "off";
+  fBeamBkgParamFilename = "";
+
   // Decay length for displaced vertex (currently used only for TwoGamma events)
   fDecayLength = 0.*mm;
 

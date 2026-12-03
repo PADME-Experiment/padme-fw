@@ -108,6 +108,11 @@ private:
   G4UIcmdWithAnInteger* fSetBeamInputFlagCmd;
   G4UIcmdWithAnInteger* fSetBeamInputFirstEntryCmd;
 
+  G4UIcmdWithAString* fSetBeamBkgParamModeCmd;
+  G4UIcmdWithAString* fSetBeamBkgParamFilenameCmd;
+  G4UIcmdWithAString* fSetBeamBkgFractionCmd;
+  G4UIcmdWithAString* fSetBeamBkgScaleCmd;
+
   G4UIcmdWithADoubleAndUnit* fSetDecayLengthCmd;
 
   G4UIcmdWithABool* fEnableCalibRunCmd;

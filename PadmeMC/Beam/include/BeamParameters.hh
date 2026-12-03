@@ -11,6 +11,7 @@
 #include "globals.hh"
 #include "G4SystemOfUnits.hh"
 #include "G4ThreeVector.hh"
+#include <vector>
 
 class BeamParameters
 {
@@ -200,6 +201,29 @@ public:
   G4int GetBeamInputFirstEntry()        { return fBeamInputFirstEntry; }
   void SetBeamInputFirstEntry(G4int n)  { fBeamInputFirstEntry = n; }
 
+  // Beam background components (brem, eIoni, pulsed) from a parametrization
+  // (BeamBkgSampler), used together with the external TTree:
+  //   "off"     : TTree entries used as they are
+  //   "replace" : TTree entries flagged as background are replaced by an event
+  //               generated from the parametrization of the same component
+  //   "norm"    : flagged TTree entries are dropped; each primary is a background
+  //               event with probability = sum of the component fractions (from the
+  //               parameter file, or set with /beam/bkg_fraction, /beam/bkg_scale),
+  //               otherwise the next unflagged TTree entry
+  G4String GetBeamBkgParamMode()        { return fBeamBkgParamMode; }
+  void SetBeamBkgParamMode(G4String mode)  { fBeamBkgParamMode = mode; }
+
+  G4String GetBeamBkgParamFilename()        { return fBeamBkgParamFilename; }
+  void SetBeamBkgParamFilename(G4String f)  { fBeamBkgParamFilename = f; }
+
+  // Per-component normalization set from the macro, applied in the order given
+  // (components not set keep the fraction measured in the parameter file):
+  // isScale false -> fraction of all beam particles, true -> factor multiplying
+  // the fraction measured in the parameter file
+  struct BkgNormOverride { G4String name; G4double value; G4bool isScale; };
+  const std::vector<BkgNormOverride>& GetBeamBkgNormOverrides() { return fBeamBkgNormOverrides; }
+  void AddBeamBkgNormOverride(G4String n, G4double v, G4bool isScale) { fBeamBkgNormOverrides.push_back({n,v,isScale}); }
+
   G4double GetDecayLength() { return fDecayLength; }
   void SetDecayLength(G4double d) { fDecayLength = d; }
 
@@ -330,6 +354,11 @@ private:
   G4String      fBeamInputTreeName;
   G4int         fBeamInputFlag;        // use only entries with NFlag == this
   G4int         fBeamInputFirstEntry;  // first entry used in the selected sample
+
+  // Beam background parametrization
+  G4String      fBeamBkgParamMode;      // off | replace | norm
+  G4String      fBeamBkgParamFilename;
+  std::vector<BkgNormOverride> fBeamBkgNormOverrides;
 
   // Displaced vertex decay length (only used in TwoGamma and ThreeGamma generation)
   G4double fDecayLength;

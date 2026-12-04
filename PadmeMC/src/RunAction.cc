@@ -52,9 +52,11 @@ void RunAction::BeginOfRunAction(const G4Run* aRun)
   G4cout << "### Run " << aRun->GetRunID() << " start." << G4endl;
   RootIOManager::GetInstance()->NewRun(aRun->GetRunID());
   fHistoManager->book();
-  //fOutTextFileECalML.open("Tervel-ML-ECal-100000-2D-15clu.dat");
+  //fOutTextFileECalML.open("/padmesf/PADME/Tervel/Simeon-3D-Data-100K.dat");
+  fOutTextFileECalML.open("100events.dat");
   //fOutTextFileHits.open("Tervel-ML-Hits-1000-new.dat");
-  //fOutTextFileTruth.open("Tervel-ML-Truth-100000-2D-15clu.dat");
+  //fOutTextFileTruth.open("/padmesf/PADME/Tervel/Simeon-3D-Truth-100K.dat");
+  fOutTextFileTruth.open("100labels.dat");
   
   long seeds[2];
   seeds[0] = 0;

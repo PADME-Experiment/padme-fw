@@ -176,7 +176,7 @@ void LoadSimulatedEvents(const std::string &fname)
 void FitSimulatedTarget()
 {
 
-    LoadSimulatedEvents("events_1.txt");
+    LoadSimulatedEvents("/padmesf/PADME/2020/events_1.txt");
 
     if (simPairs.empty()) {
         cerr << "No events loaded – aborting." << endl;

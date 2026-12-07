@@ -78,6 +78,7 @@ BeamParameters::BeamParameters()
   fCalibRunCenterX = 14.*cm;
   fCalibRunCenterY = 14.*cm;
   fCalibRunRadius  =  1.*cm;
+  fCalibRunMinRadius = 0.*cm;
 
   // Beam parameters at Target
   fBeamTargetPosZ = -1028.001*mm; // 1um before actual Target front face

@@ -18,6 +18,8 @@
 
 #include "BeamParameters.hh"
 
+#include <cstdlib>
+
 #ifdef  G4MULTITHREADED
 #include "G4MTHepRandom.hh"
 #else
@@ -38,6 +40,15 @@ RunAction::RunAction()
 
   fAutomaticRandomSeed = false;
 
+  // ML training output: off by default
+  fML2D = false;
+  fML3D = false;
+  fML2DFileName     = "ML2D.dat";
+  fML3DFileName     = "ML3D.dat";
+  fML2DLabelsFileName = "ML2DLabels.dat";
+  fML3DLabelsFileName = "ML3DLabels.dat";
+  fML3DFormat       = "sparse";
+
 }
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
 
@@ -52,12 +63,29 @@ void RunAction::BeginOfRunAction(const G4Run* aRun)
   G4cout << "### Run " << aRun->GetRunID() << " start." << G4endl;
   RootIOManager::GetInstance()->NewRun(aRun->GetRunID());
   fHistoManager->book();
-  //fOutTextFileECalML.open("/padmesf/PADME/Tervel/Simeon-3D-Data-100K.dat");
- // fOutTextFileECalML.open("100events.dat");
-  //fOutTextFileHits.open("Tervel-ML-Hits-1000-new.dat");
-  //fOutTextFileTruth.open("/padmesf/PADME/Tervel/Simeon-3D-Truth-100K.dat");
-  //fOutTextFileTruth.open("100labels.dat");
-  
+
+  // ML training output: open only what the macro asked for (once, at the first run)
+  if (fML2D && !fOutTextFileECalML.is_open()) {
+    fOutTextFileECalML.open(fML2DFileName);
+    if (!fOutTextFileECalML) { G4cerr << "RunAction - ERROR - cannot open ML 2D file " << fML2DFileName << G4endl; exit(1); }
+    G4cout << "RunAction - ML 2D output to " << fML2DFileName << G4endl;
+  }
+  if (fML3D && !fOutTextFileECalML3D.is_open()) {
+    fOutTextFileECalML3D.open(fML3DFileName);
+    if (!fOutTextFileECalML3D) { G4cerr << "RunAction - ERROR - cannot open ML 3D file " << fML3DFileName << G4endl; exit(1); }
+    G4cout << "RunAction - ML 3D output (" << fML3DFormat << ") to " << fML3DFileName << G4endl;
+  }
+  if (fML2D && !fOutTextFileTruth.is_open()) {
+    fOutTextFileTruth.open(fML2DLabelsFileName);
+    if (!fOutTextFileTruth) { G4cerr << "RunAction - ERROR - cannot open ML 2D labels file " << fML2DLabelsFileName << G4endl; exit(1); }
+    G4cout << "RunAction - ML 2D labels to " << fML2DLabelsFileName << G4endl;
+  }
+  if (fML3D && !fOutTextFileTruth3D.is_open()) {
+    fOutTextFileTruth3D.open(fML3DLabelsFileName);
+    if (!fOutTextFileTruth3D) { G4cerr << "RunAction - ERROR - cannot open ML 3D labels file " << fML3DLabelsFileName << G4endl; exit(1); }
+    G4cout << "RunAction - ML 3D labels to " << fML3DLabelsFileName << G4endl;
+  }
+
   long seeds[2];
   seeds[0] = 0;
   seeds[1] = 0;
@@ -140,9 +168,12 @@ void RunAction::EndOfRunAction(const G4Run* aRun)
   //G4double nEvt   = (G4double)(theRun->GetNumberOfEvent());
   //G4double nGamma = theRun->GetNGamma(0);
   //G4cout<<"Nevent Run Action "<<nEvt<<" "<<nGamma<<G4endl;
-  //fOutTextFileECalML.close();
-  //fOutTextFileTruth.close();
-  
+  // Files stay open for a possible next /run/beamOn; flush them now, they close when the job ends
+  if (fOutTextFileECalML.is_open())   fOutTextFileECalML.flush();
+  if (fOutTextFileECalML3D.is_open()) fOutTextFileECalML3D.flush();
+  if (fOutTextFileTruth.is_open())    fOutTextFileTruth.flush();
+  if (fOutTextFileTruth3D.is_open())  fOutTextFileTruth3D.flush();
+
   RootIOManager::GetInstance()->EndRun();
 
   // Print some summary info

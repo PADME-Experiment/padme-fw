@@ -60,6 +60,21 @@ public:
   std::ofstream *GetOutputTextFileECalML(){return &fOutTextFileECalML;};
   std::ofstream *GetOutputTextFileHits(){return &fOutTextFileHits;};
   std::ofstream *GetOutputTextFileTruth(){return &fOutTextFileTruth;};
+  std::ofstream *GetOutputTextFileECalML3D(){return &fOutTextFileECalML3D;};
+  std::ofstream *GetOutputTextFileTruth3D(){return &fOutTextFileTruth3D;};
+
+  // ML training output, set from the macro (/output/ML/...). Off by default.
+  void SetML2D(G4bool b) { fML2D = b; }
+  void SetML3D(G4bool b) { fML3D = b; }
+  void SetML2DFileName(const G4String& n)     { fML2DFileName = n; }
+  void SetML3DFileName(const G4String& n)     { fML3DFileName = n; }
+  void SetML2DLabelsFileName(const G4String& n) { fML2DLabelsFileName = n; }
+  void SetML3DLabelsFileName(const G4String& n) { fML3DLabelsFileName = n; }
+  void SetML3DFormat(const G4String& f)       { fML3DFormat = f; }
+  G4bool ML2D() { return fML2D; }
+  G4bool ML3D() { return fML3D; }
+  G4bool ML3DSparse() { return fML3DFormat != "dense"; }
+
 private:
 
   HistoManager* fHistoManager;
@@ -74,7 +89,17 @@ private:
   std::ofstream fOutTextFileECalML;
   std::ofstream fOutTextFileHits;
   std::ofstream fOutTextFileTruth;
-  
+  std::ofstream fOutTextFileECalML3D;
+  std::ofstream fOutTextFileTruth3D;
+
+  G4bool   fML2D;
+  G4bool   fML3D;
+  G4String fML2DFileName;
+  G4String fML3DFileName;
+  G4String fML2DLabelsFileName;
+  G4String fML3DLabelsFileName;
+  G4String fML3DFormat;
+
 };
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......

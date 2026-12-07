@@ -154,6 +154,9 @@ public:
   G4double GetCalibRunRadius()  { return fCalibRunRadius; }
   void SetCalibRunRadius(G4double r)  { fCalibRunRadius  = r; }
 
+  G4double GetCalibRunMinRadius()  { return fCalibRunMinRadius; }
+  void SetCalibRunMinRadius(G4double r)  { fCalibRunMinRadius  = r; }
+
   G4double GetBeamTargetPosZ() { return fBeamTargetPosZ; }
   void SetBeamTargetPosZ(G4double v) { fBeamTargetPosZ = v; }
 
@@ -239,6 +242,7 @@ private:
   G4double fCalibRunCenterX; // X of center of cirlce 
   G4double fCalibRunCenterY; // Y of center of circle
   G4double fCalibRunRadius;  // Radius of circle
+  G4double fCalibRunMinRadius; // Inner radius: no photons aimed inside it (0 = full circle)
 
   // Beam distribution at target
   G4double fBeamTargetPosZ; // Z position (1um in front of target)

@@ -134,6 +134,45 @@ DatacardMessenger::DatacardMessenger(DatacardManager* datacardMng):fDatacardMana
   fEnableMCTruthCmd->SetParameterName("EMCT",true);
   fEnableMCTruthCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  // ML training output (text files, one line per event)
+  fMLDir = new G4UIdirectory("/output/ML/");
+  fMLDir->SetGuidance("Text output of ECal events for neural-network training.");
+
+  fMLEnable2DCmd = new G4UIcmdWithABool("/output/ML/Enable2D",this);
+  fMLEnable2DCmd->SetGuidance("Write the 29x29 ECal energy map per event (2D networks).");
+  fMLEnable2DCmd->SetParameterName("ML2D",true);
+  fMLEnable2DCmd->SetDefaultValue(true);
+  fMLEnable2DCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fMLEnable3DCmd = new G4UIcmdWithABool("/output/ML/Enable3D",this);
+  fMLEnable3DCmd->SetGuidance("Write the ECal waveforms (29x29x1024 ns) per event (3D networks).");
+  fMLEnable3DCmd->SetGuidance("The waveforms are computed only when this is on.");
+  fMLEnable3DCmd->SetParameterName("ML3D",true);
+  fMLEnable3DCmd->SetDefaultValue(true);
+  fMLEnable3DCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fML2DFileNameCmd = new G4UIcmdWithAString("/output/ML/2DFileName",this);
+  fML2DFileNameCmd->SetGuidance("Name of the 2D output file.");
+  fML2DFileNameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fML3DFileNameCmd = new G4UIcmdWithAString("/output/ML/3DFileName",this);
+  fML3DFileNameCmd->SetGuidance("Name of the 3D output file.");
+  fML3DFileNameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fML2DLabelsFileNameCmd = new G4UIcmdWithAString("/output/ML/2DLabelsFileName",this);
+  fML2DLabelsFileNameCmd->SetGuidance("Name of the 2D labels file: ' ptype E X Y' per generated photon.");
+  fML2DLabelsFileNameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fML3DLabelsFileNameCmd = new G4UIcmdWithAString("/output/ML/3DLabelsFileName",this);
+  fML3DLabelsFileNameCmd->SetGuidance("Name of the 3D labels file: ' ptype E X Y T' per generated photon (T at ECal front face, ns).");
+  fML3DLabelsFileNameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fML3DFormatCmd = new G4UIcmdWithAString("/output/ML/3DFormat",this);
+  fML3DFormatCmd->SetGuidance("sparse: one line per event, 'x y t value' for non-zero bins.");
+  fML3DFormatCmd->SetGuidance("dense: one line per ns (841 values), blank line after each event.");
+  fML3DFormatCmd->SetCandidates("sparse dense");
+  fML3DFormatCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
 }
 
 DatacardMessenger::~DatacardMessenger() {
@@ -164,6 +203,15 @@ DatacardMessenger::~DatacardMessenger() {
   delete fSettingsDir;
 
   delete fEnableMCTruthCmd;
+
+  delete fMLEnable2DCmd;
+  delete fMLEnable3DCmd;
+  delete fML2DFileNameCmd;
+  delete fML3DFileNameCmd;
+  delete fML2DLabelsFileNameCmd;
+  delete fML3DLabelsFileNameCmd;
+  delete fML3DFormatCmd;
+  delete fMLDir;
 }
 
 void DatacardMessenger::SetNewValue(G4UIcommand* command, G4String newValue) {
@@ -270,5 +318,15 @@ void DatacardMessenger::SetNewValue(G4UIcommand* command, G4String newValue) {
       mctMgr->Disable();
     }
   }
+
+  // ML training output
+  RunAction* mlRunAct = (RunAction*)G4RunManager::GetRunManager()->GetUserRunAction();
+  if (command == fMLEnable2DCmd)       mlRunAct->SetML2D(fMLEnable2DCmd->GetNewBoolValue(newValue));
+  if (command == fMLEnable3DCmd)       mlRunAct->SetML3D(fMLEnable3DCmd->GetNewBoolValue(newValue));
+  if (command == fML2DFileNameCmd)     mlRunAct->SetML2DFileName(newValue);
+  if (command == fML3DFileNameCmd)     mlRunAct->SetML3DFileName(newValue);
+  if (command == fML2DLabelsFileNameCmd) mlRunAct->SetML2DLabelsFileName(newValue);
+  if (command == fML3DLabelsFileNameCmd) mlRunAct->SetML3DLabelsFileName(newValue);
+  if (command == fML3DFormatCmd)       mlRunAct->SetML3DFormat(newValue);
 
 }

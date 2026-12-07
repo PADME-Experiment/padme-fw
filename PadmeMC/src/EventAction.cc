@@ -43,12 +43,10 @@
 #include "CalibTruth.hh"
 
 #include <fstream>
+#include <iomanip>
 
 extern double NNeutrons;
 extern double Npionc;
-static std::ofstream *foutECalML;
-static std::ofstream *foutHits;
-static std::ofstream *foutTruth;
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
 
@@ -78,10 +76,6 @@ EventAction::EventAction(RunAction *run)
   fEnableSaveEcal = 1;
   fEnableSaveSAC = 0;
   fEnableSaveVeto = 0;
-
-  //foutECalML = run->GetOutputTextFileECalML();
-  //  foutHits = run->GetOutputTextFileHits();
-  //foutTruth = run->GetOutputTextFileTruth();
 }
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
@@ -478,11 +472,22 @@ void EventAction::EndOfEventAction(const G4Event *evt)
   //    if(ETotCal>EMinSaveNT || NTracks>0.) fHistoManager->FillNtuple(&(fHistoManager->myEvt));
   //  }
   
+  // ML labels: the generated calibration photons, one line per event
   const auto& cg = CalibTruth::GetInstance()->Get();
-  //(*foutTruth) << cg.size();                      
-  //for (const auto& g : cg)
-   // (*foutTruth) << " " << g.ptype << " " << g.E << " " << g.X << " " << g.Y;// << " " << g.T;
- // (*foutTruth) << std::endl;
+  if (fRunAct->ML2D()) {
+    // 2D: ptype E(MeV) X Y(mm, aim point on ECal front face)
+    std::ofstream* foutTruth = fRunAct->GetOutputTextFileTruth();
+    for (const auto& g : cg)
+      (*foutTruth) << " " << g.ptype << " " << g.E << " " << g.X << " " << g.Y;
+    (*foutTruth) << std::endl;
+  }
+  if (fRunAct->ML3D()) {
+    // 3D: as 2D plus T (ns, arrival at ECal front face, same clock as the waveform bins)
+    std::ofstream* foutTruth3D = fRunAct->GetOutputTextFileTruth3D();
+    for (const auto& g : cg)
+      (*foutTruth3D) << " " << g.ptype << " " << g.E << " " << g.X << " " << g.Y << " " << g.T;
+    (*foutTruth3D) << std::endl;
+  }
 }
 
 void EventAction::AddECryHits(ECalHitsCollection *hcont)
@@ -493,6 +498,10 @@ void EventAction::AddECryHits(ECalHitsCollection *hcont)
   G4double NRows = Egeom->GetECalNRows(); // righe sulla y
   G4double NCols = Egeom->GetECalNCols(); // colonne sulla X
 
+  // ML training output requested in the macro (/output/ML/Enable2D, Enable3D)
+  G4bool ml2D = fRunAct->ML2D();
+  G4bool ml3D = fRunAct->ML3D(); // waveforms are computed only for 3D
+
   for (G4int jj = 0; jj < NRows; jj++)
   {
     for (G4int kk = 0; kk < NCols; kk++)
@@ -501,9 +510,12 @@ void EventAction::AddECryHits(ECalHitsCollection *hcont)
       MatQtot[jj][kk] = 0.;
       MatTstart[jj][kk] = 1.e6;
       MatUsed[jj][kk] = 0;
-      for (G4int ll = 0; ll < 1024; ll++)
+      if (ml3D)
       {
-        fECalWaveForm[jj][kk][ll] = 0.;
+        for (G4int ll = 0; ll < 1024; ll++)
+        {
+          fECalWaveForm[jj][kk][ll] = 0.;
+        }
       }
     }
   }
@@ -523,17 +535,20 @@ void EventAction::AddECryHits(ECalHitsCollection *hcont)
       if (hit->GetPType() == 2 || hit->GetPType() == 3)
       {
         MatEtot[Yind][Xind] += hit->GetEnergy(); // somma le energie su tutti gli hit di ogni cristallo
-        G4float hTime = hit->GetTime();
-        // Energy of the hit, time of hit, position of the hit.
-
-        for (int ll = 0; ll < 1024; ll++)
+        if (ml3D)
         {
-          // Propagation time = 0
-          if (ll < (int)(hTime))
-            continue;
+          G4float hTime = hit->GetTime();
+          // Energy of the hit, time of hit, position of the hit.
 
-          // fECalWaveForm[Xind][Yind][ll] += f(ll - (hTime + signalPropagationTime)  *(hit->GetEnergy());
-          fECalWaveForm[Xind][Yind][ll] += (hit->GetEnergy()) * (exp(-(ll - hTime) / 300.) - exp(-(ll - hTime) / 10.));
+          for (int ll = 0; ll < 1024; ll++)
+          {
+            // Propagation time = 0
+            if (ll < (int)(hTime))
+              continue;
+
+            // fECalWaveForm[Xind][Yind][ll] += f(ll - (hTime + signalPropagationTime)  *(hit->GetEnergy());
+            fECalWaveForm[Xind][Yind][ll] += (hit->GetEnergy()) * (exp(-(ll - hTime) / 300.) - exp(-(ll - hTime) / 10.));
+          }
         }
       }
 
@@ -570,29 +585,55 @@ void EventAction::AddECryHits(ECalHitsCollection *hcont)
   // //G4cout<<"PType "<<Ptype << "E " << E << "X " << X << "Y " << Y << "T " << T << " "<<std::endl;
   // }
 
-  //for (int tt = 0; tt < 1024; tt++)
-  //{
+  for (int xx = 0; xx < NCols; xx++)
+  {
+    for (int yy = 0; yy < NRows; yy++)
+    {
+      MatQtot[yy][xx] = GetCharge(MatEtot[yy][xx]);
+    }
+  }
+
+  // 2D networks: 841 crystal energies (MeV), x outer, y inner; one line per event
+  if (ml2D)
+  {
+    std::ofstream *foutECalML = fRunAct->GetOutputTextFileECalML();
     for (int xx = 0; xx < NCols; xx++)
     {
       for (int yy = 0; yy < NRows; yy++)
       {
-        MatQtot[yy][xx] = GetCharge(MatEtot[yy][xx]);
-        // For 2D networks
-        //(*(foutECalML)) << std::setw(7) << std::setprecision(2) << MatEtot[yy][xx] << "  ";
-
-        // For 3D networks, uncomment tt loop
-        //	(*(foutECalML)) <<fECalWaveForm[xx][yy][tt] << " ";
-        // if (fabs(fECalWaveForm[xx][yy][tt])>0){
-        //(*(foutECalML)) <<xx<<" "<<yy<<" "<<tt<<" "<<fECalWaveForm[xx][yy][tt]<<" ";
-
-        //	}
+        (*foutECalML) << std::setw(7) << std::setprecision(2) << MatEtot[yy][xx] << "  ";
       }
     }
-    //(*(foutECalML)) << std::endl;
-    //}
+    (*foutECalML) << std::endl;
+  }
 
-    // (*(foutECalML)) << std::endl;
-  //(*(foutHits)) << std::endl;
+  // 3D networks: waveforms, 1 ns bins, 0-1023 ns
+  if (ml3D)
+  {
+    std::ofstream *foutECalML3D = fRunAct->GetOutputTextFileECalML3D();
+    if (fRunAct->ML3DSparse())
+    {
+      // one line per event: "x y t value" for every non-zero bin
+      for (int tt = 0; tt < 1024; tt++)
+        for (int xx = 0; xx < NCols; xx++)
+          for (int yy = 0; yy < NRows; yy++)
+            if (fabs(fECalWaveForm[xx][yy][tt]) > 0)
+              (*foutECalML3D) << xx << " " << yy << " " << tt << " " << fECalWaveForm[xx][yy][tt] << " ";
+      (*foutECalML3D) << std::endl;
+    }
+    else
+    {
+      // one line per ns with 841 values, blank line after each event
+      for (int tt = 0; tt < 1024; tt++)
+      {
+        for (int xx = 0; xx < NCols; xx++)
+          for (int yy = 0; yy < NRows; yy++)
+            (*foutECalML3D) << fECalWaveForm[xx][yy][tt] << " ";
+        (*foutECalML3D) << std::endl;
+      }
+      (*foutECalML3D) << std::endl;
+    }
+  }
 }
 
 void EventAction::FindClusters()

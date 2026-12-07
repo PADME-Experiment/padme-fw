@@ -271,6 +271,14 @@ BeamMessenger::BeamMessenger(BeamGenerator* bgen)
   fSetCalibRunRadiusCmd->SetRange("R >= 0. && R <= 30.");
   fSetCalibRunRadiusCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  fSetCalibRunMinRadiusCmd = new G4UIcmdWithADoubleAndUnit("/beam/calib_min_radius",this);
+  fSetCalibRunMinRadiusCmd->SetGuidance("Set inner radius of the ring for the impact point of the calibration gamma on ECal front face.");
+  fSetCalibRunMinRadiusCmd->SetGuidance("Impact points are flat over the ring between calib_min_radius and calib_radius (0 = full circle).");
+  fSetCalibRunMinRadiusCmd->SetParameterName("RM",false);
+  fSetCalibRunMinRadiusCmd->SetDefaultUnit("cm");
+  fSetCalibRunMinRadiusCmd->SetRange("RM >= 0. && RM <= 30.");
+  fSetCalibRunMinRadiusCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
   fSetBeamTargetPosZCmd = new G4UIcmdWithADoubleAndUnit("/beam/at_target_z",this);
   fSetBeamTargetPosZCmd->SetGuidance("Set Z coordinate of point in front of Target front face.");
   fSetBeamTargetPosZCmd->SetParameterName("TZ",false);
@@ -363,6 +371,7 @@ BeamMessenger::~BeamMessenger()
   delete fSetCalibRunCenterXCmd;
   delete fSetCalibRunCenterYCmd;
   delete fSetCalibRunRadiusCmd;
+  delete fSetCalibRunMinRadiusCmd;
 
   delete fSetBeamTargetPosZCmd;
   delete fSetBeamTargetPosXSpreadCmd;
@@ -528,6 +537,9 @@ void BeamMessenger::SetNewValue(G4UIcommand* cmd, G4String par)
   else if ( cmd == fSetCalibRunRadiusCmd )
     fBeamParameters->SetCalibRunRadius(fSetCalibRunRadiusCmd->GetNewDoubleValue(par));
 
+  else if ( cmd == fSetCalibRunMinRadiusCmd )
+    fBeamParameters->SetCalibRunMinRadius(fSetCalibRunMinRadiusCmd->GetNewDoubleValue(par));
+
   else if ( cmd == fSetBeamTargetPosZCmd )
     fBeamParameters->SetBeamTargetPosZ(fSetBeamTargetPosZCmd->GetNewDoubleValue(par));
 
@@ -660,6 +672,9 @@ G4String BeamMessenger::GetCurrentValue(G4UIcommand* cmd)
 
   else if ( cmd == fSetCalibRunRadiusCmd )
     cv = fSetCalibRunRadiusCmd->ConvertToString(fBeamParameters->GetCalibRunRadius());
+
+  else if ( cmd == fSetCalibRunMinRadiusCmd )
+    cv = fSetCalibRunMinRadiusCmd->ConvertToString(fBeamParameters->GetCalibRunMinRadius());
 
   else if ( cmd == fSetBeamTargetPosZCmd )
     cv = fSetBeamTargetPosZCmd->ConvertToString(fBeamParameters->GetBeamTargetPosZ());

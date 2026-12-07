@@ -54,5 +54,15 @@ private:
 
   G4UIcmdWithABool* fEnableMCTruthCmd;
 
+  // ML training output
+  G4UIdirectory*      fMLDir;
+  G4UIcmdWithABool*   fMLEnable2DCmd;
+  G4UIcmdWithABool*   fMLEnable3DCmd;
+  G4UIcmdWithAString* fML2DFileNameCmd;
+  G4UIcmdWithAString* fML3DFileNameCmd;
+  G4UIcmdWithAString* fML2DLabelsFileNameCmd;
+  G4UIcmdWithAString* fML3DLabelsFileNameCmd;
+  G4UIcmdWithAString* fML3DFormatCmd;
+
 };
 #endif // DatacardMessenger_h

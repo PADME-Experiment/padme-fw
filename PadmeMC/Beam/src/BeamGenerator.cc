@@ -94,8 +94,8 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
    // Origin of calibration beam is on back face of Target
     //bpar->SetBeamOriginPosZ(fDetector->GetTargetFrontFaceZ()+fDetector->GetTargetThickness());
     bpar->SetBeamCenterPosZ(fDetector->GetTargetFrontFaceZ()+fDetector->GetTargetThickness());
-    G4int npart = G4UniformRand()*bpar->GetCalibRunNgamma()+1;
-    if(npart ==0) npart=1;
+    // Uniform in 1..N (G4UniformRand is in the open interval (0,1))
+    G4int npart = (G4int)(G4UniformRand()*bpar->GetCalibRunNgamma()) + 1;
     //G4cout << "---------------------------------------------------------------------------------------------------------BeamGenerator - Number of particles in event: " << npart<< G4endl;
     for(G4int ngamma=0; ngamma<npart;ngamma++){
       //G4cout << "BeamGenerator - Generating calib gamma #" << ngamma+1 << G4endl;
@@ -866,11 +866,8 @@ void BeamGenerator::GenerateCalibrationGamma()
   BeamParameters* bpar = BeamParameters::GetInstance();
 
   // Create primary vertex at center of back face of target with t=0.
-  G4double vT = 0.*ns;
-  vT= 1000*G4UniformRand();
-  if(vT<16){
-    vT=vT+16;
-  }
+  // Uniform in 16-1000 ns
+  G4double vT = (16. + (1000.-16.)*G4UniformRand())*ns;
   //G4cout << "Gamma time " << vT << G4endl;
   G4double vX = 0.*cm;
   G4double vY = 0.*cm;
@@ -882,16 +879,16 @@ void BeamGenerator::GenerateCalibrationGamma()
   G4double pY = bpar->GetCalibRunCenterY();
   G4double pZ = fDetector->GetECalFrontFaceZ();
   if (bpar->GetCalibRunRadius() != 0.) {
-    // Flat distribution over circle
-    G4double rd = bpar->GetCalibRunRadius()*sqrt(G4UniformRand());
+    // Flat distribution over the ring between calib_min_radius and calib_radius
+    // (calib_min_radius = 0, the default, gives the full circle)
+    G4double rMin = bpar->GetCalibRunMinRadius();
+    G4double rMax = bpar->GetCalibRunRadius();
+    if (rMin >= rMax) {
+      G4cout << "BeamGenerator - ERROR - calib_min_radius (" << rMin/cm << " cm) must be smaller than calib_radius (" << rMax/cm << " cm)" << G4endl;
+      exit(1);
+    }
+    G4double rd = sqrt(rMin*rMin + (rMax*rMax - rMin*rMin)*G4UniformRand());
     G4double th = 2.*pi*G4UniformRand();
-    //G4cout << "Gamma radius: " << rd << G4endl;
-    if(rd<=sqrt(2*50*50))
-      {//G4cout << "ALERT ALERT ALERT ITS IN THE SAC! Let's make a new one!" << G4endl;
-	rd +=75.0;
-	
-      }
-    //G4cout << "Gamma radius after SAC check:: " << rd << G4endl;
     pX += rd*cos(th);
     pY += rd*sin(th);
   }
@@ -904,8 +901,8 @@ void BeamGenerator::GenerateCalibrationGamma()
   G4ParticleDefinition* part = G4ParticleTable::GetParticleTable()->FindParticle("gamma");
   //G4double part_E = bpar->GetCalibRunEnergy();
   G4double part_E = 0.0;
-  do {part_E = G4RandGauss::shoot(bpar->GetCalibRunEnergy(),bpar->GetCalibRunEnergySigma());} while(part_E<=0.0);
-  if(part_E<10) part_E+=10;
+  // Gaussian, truncated below 10 MeV (redrawn, not shifted)
+  do {part_E = G4RandGauss::shoot(bpar->GetCalibRunEnergy(),bpar->GetCalibRunEnergySigma());} while(part_E < 10.*MeV);
 
   G4double flight = G4ThreeVector(pX-vX, pY-vY, pZ-vZ).mag();
   CalibGammaTruth t = {1, part_E, pX, pY, vT + flight/c_light};

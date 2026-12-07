@@ -89,6 +89,7 @@ private:
   G4UIcmdWithADoubleAndUnit* fSetCalibRunCenterXCmd;
   G4UIcmdWithADoubleAndUnit* fSetCalibRunCenterYCmd;
   G4UIcmdWithADoubleAndUnit* fSetCalibRunRadiusCmd;
+  G4UIcmdWithADoubleAndUnit* fSetCalibRunMinRadiusCmd;
 
   G4UIcmdWithADoubleAndUnit* fSetBeamTargetPosZCmd;
   G4UIcmdWithADoubleAndUnit* fSetBeamTargetPosXSpreadCmd;

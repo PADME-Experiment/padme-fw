@@ -37,6 +37,17 @@ public:
   void NPositronsPerBunchDisableSpread() { fNPositronsPerBunchApplySpread = false; }
   G4bool NPositronsPerBunchApplySpread() { return fNPositronsPerBunchApplySpread;  }
 
+  void NPositronsPerBunchEnableHisto()  { fNPositronsPerBunchFromHisto = true;  }
+  void NPositronsPerBunchDisableHisto() { fNPositronsPerBunchFromHisto = false; }
+  G4bool NPositronsPerBunchFromHisto()  { return fNPositronsPerBunchFromHisto;  }
+
+  G4String GetNPositronsHistoFilename()        { return fNPositronsHistoFilename; }
+  void     SetNPositronsHistoFilename(G4String f) { fNPositronsHistoFilename = f; }
+
+  G4String GetNPositronsHistoName()        { return fNPositronsHistoName; }
+  void     SetNPositronsHistoName(G4String n) { fNPositronsHistoName = n; }
+
+
   void BeamEnableBunchStructure()  { fBeamApplyBunchStructure = true;  }
   void BeamDisableBunchStructure() { fBeamApplyBunchStructure = false; }
   G4bool BeamApplyBunchStructure() { return fBeamApplyBunchStructure;  }
@@ -166,6 +177,11 @@ private:
   // Average number of positrons in each bunch
   G4int  fNPositronsPerBunch;
   G4bool fNPositronsPerBunchApplySpread; // Poisson distribution
+
+  // Number of positrons per bunch drawn from a histogram (overrides fNPositronsPerBunch and the Poisson spread)
+  G4bool   fNPositronsPerBunchFromHisto;
+  G4String fNPositronsHistoFilename; // ROOT file with the histogram
+  G4String fNPositronsHistoName;     // Histogram name in the file, including its directory (e.g. run30369/NPoT_sel_run30369)
 
   // Bunch time structure
   G4bool   fBeamApplyBunchStructure;

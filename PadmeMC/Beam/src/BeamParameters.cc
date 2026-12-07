@@ -22,6 +22,11 @@ BeamParameters::BeamParameters()
   fNPositronsPerBunch = 25000;
   fNPositronsPerBunchApplySpread = true;
 
+  // Number of positrons per bunch from a histogram (off by default)
+  fNPositronsPerBunchFromHisto = false;
+  fNPositronsHistoFilename = "";
+  fNPositronsHistoName = "";
+
   // Bunch time structure
   fBeamApplyBunchStructure = true;
   fBunchTimeLength = 250.*ns;

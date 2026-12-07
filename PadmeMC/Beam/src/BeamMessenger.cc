@@ -40,6 +40,25 @@ BeamMessenger::BeamMessenger(BeamGenerator* bgen)
   fEnableNPositronsPerBunchSpreadCmd->SetDefaultValue(true);
   fEnableNPositronsPerBunchSpreadCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  fEnableNPositronsFromHistoCmd = new G4UIcmdWithABool("/beam/n_e+_from_histo",this);
+  fEnableNPositronsFromHistoCmd->SetGuidance("Enable (true) or disable (false) drawing the number of positrons in each bunch from a histogram.");
+  fEnableNPositronsFromHistoCmd->SetGuidance("The histogram is given with /beam/n_e+_histo_file and /beam/n_e+_histo_name.");
+  fEnableNPositronsFromHistoCmd->SetGuidance("When enabled, /beam/n_e+_per_bunch and /beam/n_e+_poisson_on are ignored.");
+  fEnableNPositronsFromHistoCmd->SetParameterName("NH",true);
+  fEnableNPositronsFromHistoCmd->SetDefaultValue(true);
+  fEnableNPositronsFromHistoCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetNPositronsHistoFilenameCmd = new G4UIcmdWithAString("/beam/n_e+_histo_file",this);
+  fSetNPositronsHistoFilenameCmd->SetGuidance("Set name of the ROOT file with the histogram of the number of positrons per bunch.");
+  fSetNPositronsHistoFilenameCmd->SetParameterName("NHF",false);
+  fSetNPositronsHistoFilenameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetNPositronsHistoNameCmd = new G4UIcmdWithAString("/beam/n_e+_histo_name",this);
+  fSetNPositronsHistoNameCmd->SetGuidance("Set name of the histogram (TH1) of the number of positrons per bunch, including its directory in the file.");
+  fSetNPositronsHistoNameCmd->SetGuidance("Example: run30369/NPoT_sel_run30369");
+  fSetNPositronsHistoNameCmd->SetParameterName("NHN",false);
+  fSetNPositronsHistoNameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
   fEnableBunchStructureCmd = new G4UIcmdWithABool("/beam/bunch_structure_on",this);
   fEnableBunchStructureCmd->SetGuidance("Enable (true) or disable (false) application of bunch time structure to generation time of the primary positrons.");
   fEnableBunchStructureCmd->SetParameterName("EBS",true);
@@ -256,7 +275,7 @@ BeamMessenger::BeamMessenger(BeamGenerator* bgen)
   fSetBeamTargetPosZCmd->SetGuidance("Set Z coordinate of point in front of Target front face.");
   fSetBeamTargetPosZCmd->SetParameterName("TZ",false);
   fSetBeamTargetPosZCmd->SetDefaultUnit("mm");
-  fSetBeamTargetPosZCmd->SetRange("TZ >= 500. && TZ <= 2000.");
+  fSetBeamTargetPosZCmd->SetRange("TZ >= -2000. && TZ <= 2000.");
   fSetBeamTargetPosZCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
   fSetBeamTargetPosXSpreadCmd = new G4UIcmdWithADoubleAndUnit("/beam/at_target_x_spread",this);
@@ -301,6 +320,9 @@ BeamMessenger::~BeamMessenger()
 
   delete fSetNPositronsPerBunchCmd;
   delete fEnableNPositronsPerBunchSpreadCmd;
+  delete fEnableNPositronsFromHistoCmd;
+  delete fSetNPositronsHistoFilenameCmd;
+  delete fSetNPositronsHistoNameCmd;
 
   delete fEnableBunchStructureCmd;
   delete fSetBunchTimeLengthCmd;
@@ -366,6 +388,20 @@ void BeamMessenger::SetNewValue(G4UIcommand* cmd, G4String par)
       fBeamParameters->NPositronsPerBunchDisableSpread();
     }
   }
+
+  else if ( cmd == fEnableNPositronsFromHistoCmd ) {
+    if (fEnableNPositronsFromHistoCmd->GetNewBoolValue(par)) {
+      fBeamParameters->NPositronsPerBunchEnableHisto();
+    } else {
+      fBeamParameters->NPositronsPerBunchDisableHisto();
+    }
+  }
+
+  else if ( cmd == fSetNPositronsHistoFilenameCmd )
+    fBeamParameters->SetNPositronsHistoFilename(par);
+
+  else if ( cmd == fSetNPositronsHistoNameCmd )
+    fBeamParameters->SetNPositronsHistoName(par);
 
   else if ( cmd == fEnableBunchStructureCmd ) {
     if (fEnableBunchStructureCmd->GetNewBoolValue(par)) {
@@ -522,6 +558,15 @@ G4String BeamMessenger::GetCurrentValue(G4UIcommand* cmd)
 
   else if ( cmd == fEnableNPositronsPerBunchSpreadCmd )
     cv = fEnableNPositronsPerBunchSpreadCmd->ConvertToString(fBeamParameters->NPositronsPerBunchApplySpread());
+  
+  else if ( cmd == fEnableNPositronsFromHistoCmd )
+    cv = fEnableNPositronsFromHistoCmd->ConvertToString(fBeamParameters->NPositronsPerBunchFromHisto());
+
+  else if ( cmd == fSetNPositronsHistoFilenameCmd )
+    cv = fBeamParameters->GetNPositronsHistoFilename();
+
+  else if ( cmd == fSetNPositronsHistoNameCmd )
+    cv = fBeamParameters->GetNPositronsHistoName(); 
 
   else if ( cmd == fEnableBunchStructureCmd )
     cv = fEnableBunchStructureCmd->ConvertToString(fBeamParameters->BeamApplyBunchStructure());

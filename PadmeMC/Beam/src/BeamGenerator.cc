@@ -17,18 +17,29 @@
 #include "G4RandomDirection.hh"
 #include "G4Poisson.hh"
 #include "Randomize.hh"
+#include "CalibTruth.hh"
 //#include "TRandom3.h"
 
+#include <algorithm>
+#include <cmath>
+
+#include "TFile.h"
+#include "TH1.h"
+#include "TDirectory.h"
 #include "BeamMessenger.hh"
 #include "HistoManager.hh"
 #include "DetectorConstruction.hh"
 #include "MCTruthManager.hh"
+
 
 BeamGenerator::BeamGenerator(DetectorConstruction* myDC)
  :fDetector(myDC)
 {
 
   fEvent = 0;
+
+  // Histogram of positrons per bunch is read at the first bunch that needs it
+  fNPosHistoLoaded = false;
 
   // Initialize calibration run to some sensible values
   //fCalibrationRun  = false;
@@ -69,6 +80,7 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
   if (MCTruthManager::GetInstance()->IsEnabled()) MCTruthManager::GetInstance()->Clear();
 
   fEvent = anEvent;
+  
 
   BeamParameters* bpar = BeamParameters::GetInstance();
 
@@ -77,15 +89,18 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
   if(nev%10000 == 0) std::cout << "Generating event number " << nev << std::endl;
 
   // Special calibration run
+  CalibTruth::GetInstance()->Clear();
   if ( bpar->CalibrationRun() ) {
    // Origin of calibration beam is on back face of Target
     //bpar->SetBeamOriginPosZ(fDetector->GetTargetFrontFaceZ()+fDetector->GetTargetThickness());
     bpar->SetBeamCenterPosZ(fDetector->GetTargetFrontFaceZ()+fDetector->GetTargetThickness());
-    G4int npart = G4UniformRand()*bpar->GetCalibRunNgamma();
+    G4int npart = G4UniformRand()*bpar->GetCalibRunNgamma()+1;
     if(npart ==0) npart=1;
-    //G4cout << "BeamGenerator - Number of particles in event: " << npart<< G4endl;
+    //G4cout << "---------------------------------------------------------------------------------------------------------BeamGenerator - Number of particles in event: " << npart<< G4endl;
     for(G4int ngamma=0; ngamma<npart;ngamma++){
+      //G4cout << "BeamGenerator - Generating calib gamma #" << ngamma+1 << G4endl;
       GenerateCalibrationGamma();
+     
     }
     return;
   }
@@ -93,9 +108,16 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
   // Main positron beam origin is set to 1 um before the front face of the Target
   //bpar->SetBeamOriginPosZ(fDetector->GetTargetFrontFaceZ()-1.*um);
 
-  G4int nTotPositrons = bpar->GetNPositronsPerBunch();
-  if (bpar->NPositronsPerBunchApplySpread()) {
-    nTotPositrons = G4Poisson(nTotPositrons);
+  G4int nTotPositrons = 0;
+  if (bpar->NPositronsPerBunchFromHisto()) {
+    // Draw the number of positrons from the input histogram (e.g. N_POT per bunch measured in one data run).
+    // No Poisson spread on top: the measured distribution already contains the bunch-to-bunch fluctuations.
+    nTotPositrons = SampleNPositrons();
+  } else {
+    nTotPositrons = bpar->GetNPositronsPerBunch();
+    if (bpar->NPositronsPerBunchApplySpread()) {
+      nTotPositrons = G4Poisson(nTotPositrons);
+    }
   }
 
   G4int nUbosonDecays = bpar->GetNUbosonDecaysPerBunch();
@@ -863,6 +885,13 @@ void BeamGenerator::GenerateCalibrationGamma()
     // Flat distribution over circle
     G4double rd = bpar->GetCalibRunRadius()*sqrt(G4UniformRand());
     G4double th = 2.*pi*G4UniformRand();
+    //G4cout << "Gamma radius: " << rd << G4endl;
+    if(rd<=sqrt(2*50*50))
+      {//G4cout << "ALERT ALERT ALERT ITS IN THE SAC! Let's make a new one!" << G4endl;
+	rd +=75.0;
+	
+      }
+    //G4cout << "Gamma radius after SAC check:: " << rd << G4endl;
     pX += rd*cos(th);
     pY += rd*sin(th);
   }
@@ -876,12 +905,16 @@ void BeamGenerator::GenerateCalibrationGamma()
   //G4double part_E = bpar->GetCalibRunEnergy();
   G4double part_E = 0.0;
   do {part_E = G4RandGauss::shoot(bpar->GetCalibRunEnergy(),bpar->GetCalibRunEnergySigma());} while(part_E<=0.0);
-  //if(part_E<0) partE=0;
+  if(part_E<10) part_E+=10;
+
+  G4double flight = G4ThreeVector(pX-vX, pY-vY, pZ-vZ).mag();
+  CalibGammaTruth t = {1, part_E, pX, pY, vT + flight/c_light};
+  CalibTruth::GetInstance()->Add(t);
+  
   G4PrimaryParticle* particle = new G4PrimaryParticle(part,part_E*vp.x(),part_E*vp.y(),part_E*vp.z(),part_E);
   vtx->SetPrimary(particle);
   //G4cout << "Gamma energy " << part_E << G4endl;
   //G4cout << "Gamma coordinates " << pX << " " << pY << G4endl;
-
   // Add primary vertex to event
   fEvent->AddPrimaryVertex(vtx);
 
@@ -922,3 +955,98 @@ G4double BeamGenerator::CS2(G4double x,G4double m_e,G4double m_U,G4double E_beam
   return ret;
 
 }
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void BeamGenerator::LoadNPositronsHisto()
+{
+
+  // Read the histogram of the number of positrons per bunch and keep its cumulative distribution.
+  // Only bins with lower edge >= 0 and positive content are used. Under/overflow bins are ignored.
+
+  BeamParameters* bpar = BeamParameters::GetInstance();
+  G4String fileName  = bpar->GetNPositronsHistoFilename();
+  G4String histoName = bpar->GetNPositronsHistoName();
+
+  if (fileName == "" || histoName == "") {
+    G4cerr << "BeamGenerator - ERROR - /beam/n_e+_from_histo is true but /beam/n_e+_histo_file or /beam/n_e+_histo_name is not set" << G4endl;
+    exit(1);
+  }
+
+  // Opening a TFile changes gDirectory: save it (the MC output file) and restore it after reading
+  TDirectory* savedDir = gDirectory;
+
+  TFile* f = TFile::Open(fileName.data(),"READ");
+  if (!f || f->IsZombie()) {
+    G4cerr << "BeamGenerator - ERROR - cannot open file " << fileName << G4endl;
+    exit(1);
+  }
+  TH1* h = dynamic_cast<TH1*>(f->Get(histoName.data()));
+  if (!h) {
+    G4cerr << "BeamGenerator - ERROR - no TH1 named " << histoName << " in " << fileName << G4endl;
+    f->Close();
+    exit(1);
+  }
+
+  fNPosLowEdge.clear();
+  fNPosWidth.clear();
+  fNPosCDF.clear();
+  G4double sum = 0.;
+  G4double sumN = 0.;
+  G4double sumN2 = 0.;
+  G4double skipped = 0.;
+  for (G4int ib = 1; ib <= h->GetNbinsX(); ib++) {
+    G4double lo = h->GetXaxis()->GetBinLowEdge(ib);
+    G4double w  = h->GetXaxis()->GetBinWidth(ib);
+    G4double c  = h->GetBinContent(ib);
+    if (c <= 0.) continue;
+    if (lo < 0.) { skipped += c; continue; }
+    G4double xc = lo+0.5*w;
+    sum   += c;
+    sumN  += c*xc;
+    sumN2 += c*xc*xc;
+    fNPosLowEdge.push_back(lo);
+    fNPosWidth.push_back(w);
+    fNPosCDF.push_back(sum);
+  }
+  f->Close();
+  delete f;
+  if (savedDir) savedDir->cd();
+
+  if (sum <= 0.) {
+    G4cerr << "BeamGenerator - ERROR - histogram " << histoName << " in " << fileName << " has no entries at N >= 0" << G4endl;
+    exit(1);
+  }
+  for (size_t i = 0; i < fNPosCDF.size(); i++) fNPosCDF[i] /= sum;
+  fNPosCDF.back() = 1.;
+
+  G4double mean = sumN/sum;
+  G4double rms  = std::sqrt(std::max(0.,sumN2/sum-mean*mean));
+  G4cout << "BeamGenerator - Number of positrons per bunch drawn from " << fileName << ":" << histoName << G4endl;
+  G4cout << "BeamGenerator - " << sum << " entries in " << fNPosCDF.size() << " bins, mean " << mean << " rms " << rms
+	 << " (bin centres); entries skipped at N < 0: " << skipped << G4endl;
+  if (bpar->NPositronsPerBunchApplySpread())
+    G4cout << "BeamGenerator - Poisson spread (/beam/n_e+_poisson_on) is not applied on top of the histogram" << G4endl;
+
+  fNPosHistoLoaded = true;
+
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+G4int BeamGenerator::SampleNPositrons()
+{
+
+  // Draw a bin from the cumulative distribution, then a value uniformly inside the bin.
+  // Uses the Geant4 random engine, so results follow the PADME_SEED1/PADME_SEED2 seeds.
+
+  if (!fNPosHistoLoaded) LoadNPositronsHisto();
+
+  G4double u = G4UniformRand();
+  size_t i = std::upper_bound(fNPosCDF.begin(),fNPosCDF.end(),u)-fNPosCDF.begin();
+  if (i >= fNPosCDF.size()) i = fNPosCDF.size()-1;
+  G4double n = fNPosLowEdge[i]+G4UniformRand()*fNPosWidth[i];
+  return (G4int)std::lround(n);
+
+}
+

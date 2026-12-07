@@ -13,6 +13,8 @@
 #include "globals.hh"
 #include "G4ThreeVector.hh"
 
+#include <vector>
+
 #include "BeamParameters.hh"
 
 class G4Event;
@@ -56,6 +58,8 @@ private:
   void CreateFinalStateBhaBha(G4double);
   void GenerateCalibrationGamma();
 
+  void  LoadNPositronsHisto();
+  G4int SampleNPositrons();
 
   G4double GetGammaAngle(G4ThreeVector ,G4ThreeVector );
 
@@ -72,6 +76,12 @@ private:
   HistoManager* fHistoManager;
 
   BeamPrimaryPositron fPositron;
+
+  G4bool                fNPosHistoLoaded;
+  std::vector<G4double> fNPosLowEdge; // lower edge of each used bin
+  std::vector<G4double> fNPosWidth;   // width of each used bin
+  std::vector<G4double> fNPosCDF;     // cumulative fraction up to and including each used bin
+
 
 };
 #endif

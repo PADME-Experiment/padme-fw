@@ -43,6 +43,9 @@ private:
 
   G4UIcmdWithAnInteger* fSetNPositronsPerBunchCmd;
   G4UIcmdWithABool* fEnableNPositronsPerBunchSpreadCmd;
+  G4UIcmdWithABool*   fEnableNPositronsFromHistoCmd;
+  G4UIcmdWithAString* fSetNPositronsHistoFilenameCmd;
+  G4UIcmdWithAString* fSetNPositronsHistoNameCmd;
 
   G4UIcmdWithABool* fEnableBunchStructureCmd;
   G4UIcmdWithADoubleAndUnit* fSetBunchTimeLengthCmd;

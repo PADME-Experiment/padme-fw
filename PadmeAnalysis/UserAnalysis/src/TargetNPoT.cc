@@ -4,6 +4,7 @@
 #include "TDirectory.h"
 #include "TF1.h"
 #include "TFile.h"
+#include "TH1.h"
 #include "TH1D.h"
 #include "TH2D.h"
 #include "TProfile.h"
@@ -17,6 +18,7 @@
 #include <limits>
 
 static TargetNPoT ThisAnalyser("TargetNPoT");
+static TDirectory *RunDir(TFile *f, int run);   // defined below Process
 
 
 int TargetNPoT::RunNumber() const { return evt->RecoEvent->GetRunNumber(); }
@@ -59,6 +61,18 @@ TargetNPoT::~TargetNPoT()
   for (auto &kv : fProfRvsA) delete kv.second;
   for (auto &kv : fHistAsym) delete kv.second;
   for (auto &kv : fHistPedTails) delete kv.second;
+  for (auto &kv : fPosHists) {
+    PosHists &p = kv.second;
+    delete p.xCent; delete p.yCent; delete p.xCent3; delete p.yCent3;
+    delete p.xMax; delete p.yMax; delete p.xRms; delete p.yRms;
+    delete p.xyCent; delete p.xRecoVsCent; delete p.yRecoVsCent;
+    delete p.nPotVsXCent; delete p.nPotVsYCent;
+  }
+  for (auto &kv : fEmulHists) {
+    EmulHists &h = kv.second;
+    delete h.qOverT; delete h.qOverTvsN; delete h.dC; delete h.cMax; delete h.term;
+    delete h.chargeSigned; delete h.chargePos; delete h.emulVsReco; delete h.resid;
+  }
 }
 
 
@@ -81,6 +95,15 @@ void TargetNPoT::ReadConfig()
   fPaperScale = npot::EnvDouble("NPOT_PAPER_SCALE", 72240. / 72000.);
   fPaperOffset = npot::EnvDouble("NPOT_PAPER_OFFSET", 2000.);
   fPaperNSigma = npot::EnvDouble("NPOT_PAPER_NSIGMA", 5.);
+  fDoPos = npot::EnvDouble("NPOT_POS", 1.) != 0.;
+  fPosX0Ch = npot::EnvDouble("NPOT_POS_X0CH", 9.);      // ChId@LocalX0 in Target.cfg
+  fPosY0Ch = npot::EnvDouble("NPOT_POS_Y0CH", 25.);     // ChId@LocalY0 in Target.cfg
+  fPosPitch = npot::EnvDouble("NPOT_POS_PITCH", 1.);    // Step1LocalX/Y in Target.cfg [mm]
+  fPosXShift = npot::EnvDouble("NPOT_POS_XSHIFT", 0.);  // e.g. Ruler - 52 [mm]
+  fDoEmul = npot::EnvDouble("NPOT_XEMUL", 1.) != 0.;
+  fEmulRunII = npot::EnvDouble("NPOT_EMUL_RUNII", 1.) != 0.;   // RunIInPOTcalc of the reconstruction
+  fEmulRuler = npot::EnvDouble("NPOT_EMUL_RULER", 52.);         // Ruler of the reconstruction
+  fEmulTol = npot::EnvDouble("NPOT_EMUL_TOL", 0.002);           // [mm]
 }
 
 
@@ -196,6 +219,10 @@ Bool_t TargetNPoT::InitHistos(){
   hSvc->BookHisto2("NPoT_vs_TargetY", 50, -25.0, 25.0, 100, 0.0, 50000.0);
   hSvc->BookHistoProf("NPoT_Prof_TargetX", 50, -25.0, 25.0, 0.0, 60000.0);
   hSvc->BookHistoProf("NPoT_Prof_TargetY", 50, -25.0, 25.0, 0.0, 60000.0);
+  if (fDoPos) {   // same binning as NPoT_vs_TargetX/Y, for a direct comparison
+    hSvc->BookHisto2("NPoT_vs_TargetXcent", 50, -25.0, 25.0, 100, 0.0, 50000.0);
+    hSvc->BookHisto2("NPoT_vs_TargetYcent", 50, -25.0, 25.0, 100, 0.0, 50000.0);
+  }
 
   return true;
 }
@@ -265,6 +292,232 @@ void TargetNPoT::BookRunHistos(int run)
   pW->SetDirectory(nullptr); pA->SetDirectory(nullptr); hA->SetDirectory(nullptr); hP->SetDirectory(nullptr);
   fHistR[run] = hR; fHistQQ[run] = hQQ; fProfRvsN[run] = pN; fProfRvsY[run] = pY;
   fProfRvsW[run] = pW; fProfRvsA[run] = pA; fHistAsym[run] = hA; fHistPedTails[run] = hP;
+  if (fDoPos) BookPosHistos(run);
+  if (fDoEmul) BookEmulHistos(run);
+}
+
+
+void TargetNPoT::BookPosHistos(int run)
+{
+  if (fPosHists.count(run)) return;
+  const std::string r = std::to_string(run);
+  const std::string sel = ", selected events, recomputed from the strips";
+  PosHists p;
+  p.xCent  = new TH1D(("NPoT_posX_cent_run" + r).c_str(), ("beam X, charge-weighted mean of all strips" + sel + ";X [mm];events").c_str(), 400, -10., 10.);
+  p.yCent  = new TH1D(("NPoT_posY_cent_run" + r).c_str(), ("beam Y, charge-weighted mean of all strips" + sel + ";Y [mm];events").c_str(), 400, -10., 10.);
+  p.xCent3 = new TH1D(("NPoT_posX_cent3_run" + r).c_str(), ("beam X, hottest strip and its two neighbours" + sel + ";X [mm];events").c_str(), 400, -10., 10.);
+  p.yCent3 = new TH1D(("NPoT_posY_cent3_run" + r).c_str(), ("beam Y, hottest strip and its two neighbours" + sel + ";Y [mm];events").c_str(), 400, -10., 10.);
+  p.xMax   = new TH1D(("NPoT_posX_hottest_run" + r).c_str(), ("beam X, strip with the largest charge" + sel + ";X [mm];events").c_str(), 21, -10.5, 10.5);
+  p.yMax   = new TH1D(("NPoT_posY_hottest_run" + r).c_str(), ("beam Y, strip with the largest charge" + sel + ";Y [mm];events").c_str(), 21, -10.5, 10.5);
+  p.xRms   = new TH1D(("NPoT_posX_rms_run" + r).c_str(), ("beam X width, charge-weighted RMS of all strips" + sel + ";RMS X [mm];events").c_str(), 160, 0., 8.);
+  p.yRms   = new TH1D(("NPoT_posY_rms_run" + r).c_str(), ("beam Y width, charge-weighted RMS of all strips" + sel + ";RMS Y [mm];events").c_str(), 160, 0., 8.);
+  p.xyCent = new TH2D(("NPoT_posXY_cent_run" + r).c_str(), ("beam position, charge-weighted mean" + sel + ";X [mm];Y [mm]").c_str(),
+                      200, -10., 10., 200, -10., 10.);
+  p.xRecoVsCent = new TH2D(("NPoT_posX_recoVsCent_run" + r).c_str(),
+                           "reconstruction getX vs recomputed X, selected events;recomputed X [mm];TargetRecoBeam getX [mm]",
+                           200, -10., 10., 250, -25., 25.);
+  p.yRecoVsCent = new TH2D(("NPoT_posY_recoVsCent_run" + r).c_str(),
+                           "reconstruction getY vs recomputed Y, selected events;recomputed Y [mm];TargetRecoBeam getY [mm]",
+                           200, -10., 10., 250, -25., 25.);
+  p.nPotVsXCent = new TH2D(("NPoT_vs_posX_cent_run" + r).c_str(), ("nPOT vs beam X (charge-weighted mean)" + sel + ";X [mm];nPOT [e+]").c_str(),
+                           200, -10., 10., 100, 0., 50000.);
+  p.nPotVsYCent = new TH2D(("NPoT_vs_posY_cent_run" + r).c_str(), ("nPOT vs beam Y (charge-weighted mean)" + sel + ";Y [mm];nPOT [e+]").c_str(),
+                           200, -10., 10., 100, 0., 50000.);
+  TH1 *all[] = {p.xCent, p.yCent, p.xCent3, p.yCent3, p.xMax, p.yMax, p.xRms, p.yRms,
+                p.xyCent, p.xRecoVsCent, p.yRecoVsCent, p.nPotVsXCent, p.nPotVsYCent};
+  for (TH1 *h : all) h->SetDirectory(nullptr);
+  fPosHists[run] = p;
+}
+
+
+// strip charges of this bunch -> beam position in the local target frame (no missing-charge term)
+// X strips: channel ids 1..16, Y strips: channel ids 17..32
+void TargetNPoT::BeamPosition(npot::StripPos &px, npot::StripPos &py) const
+{
+  px = npot::StripPos();
+  py = npot::StripPos();
+  if (!evt->TargetRecoEvent) return;
+  double qx[16] = {}, qy[16] = {};
+  const int nh = evt->TargetRecoEvent->GetNHits();
+  for (int i = 0; i < nh; ++i) {
+    const int ch = evt->TargetRecoEvent->Hit(i)->GetChannelId();
+    const double q = evt->TargetRecoEvent->Hit(i)->GetEnergy();
+    if (ch >= 1 && ch <= 16) qx[ch - 1] += q;
+    else if (ch >= 17 && ch <= 32) qy[ch - 17] += q;
+  }
+  px = npot::StripPosition(qx, 16, (1. - fPosX0Ch) * fPosPitch + fPosXShift, fPosPitch);
+  py = npot::StripPosition(qy, 16, (17. - fPosY0Ch) * fPosPitch, fPosPitch);
+}
+
+
+void TargetNPoT::FillBeamPosition(const npot::EventInfo &e, int run)
+{
+  auto it = fPosHists.find(run);
+  if (it == fPosHists.end()) return;
+  PosHists &p = it->second;
+  npot::StripPos px, py;
+  BeamPosition(px, py);
+  const double xReco = evt->TargetRecoBeam->getX();
+  const double yReco = evt->TargetRecoBeam->getY();
+  HistoSvc *hSvc = HistoSvc::GetInstance();
+  if (px.ok) {
+    p.xCent->Fill(px.cent); p.xCent3->Fill(px.cent3); p.xMax->Fill(px.hottest); p.xRms->Fill(px.rms);
+    p.xRecoVsCent->Fill(px.cent, xReco);
+    p.nPotVsXCent->Fill(px.cent, e.nPOT);
+    hSvc->FillHisto2("NPoT_vs_TargetXcent", px.cent, e.nPOT);
+  }
+  if (py.ok) {
+    p.yCent->Fill(py.cent); p.yCent3->Fill(py.cent3); p.yMax->Fill(py.hottest); p.yRms->Fill(py.rms);
+    p.yRecoVsCent->Fill(py.cent, yReco);
+    p.nPotVsYCent->Fill(py.cent, e.nPOT);
+    hSvc->FillHisto2("NPoT_vs_TargetYcent", py.cent, e.nPOT);
+  }
+  if (px.ok && py.ok) p.xyCent->Fill(px.cent, py.cent);
+
+  // the same windows as NPoT_perChunk_*: event number / fFineChunk
+  if (fFineChunk > 0 && fCurBook) {
+    const long long evIndex = (e.eventNumber >= 0 ? e.eventNumber : fCurBook->nSeen - 1);
+    npot::PosWin &w = fPosWin[run][evIndex / fFineChunk];
+    if (px.ok) w.xCent.Add(px.cent);
+    if (py.ok) w.yCent.Add(py.cent);
+    w.xReco.Add(xReco);
+    w.yReco.Add(yReco);
+  }
+}
+
+
+void TargetNPoT::WritePosHistos(TFile *f)
+{
+  if (!f) return;
+  for (auto &kv : fPosHists) {
+    TDirectory *d = RunDir(f, kv.first);
+    PosHists &p = kv.second;
+    TH1 *all[] = {p.xCent, p.yCent, p.xCent3, p.yCent3, p.xMax, p.yMax, p.xRms, p.yRms,
+                  p.xyCent, p.xRecoVsCent, p.yRecoVsCent, p.nPotVsXCent, p.nPotVsYCent};
+    for (TH1 *h : all) d->WriteTObject(h);
+  }
+  // mean position per window of fFineChunk event numbers: recomputed vs reconstruction
+  for (auto &kv : fPosWin) {
+    if (kv.second.empty()) continue;
+    const long long k0 = kv.second.begin()->first, k1 = kv.second.rbegin()->first;
+    const int nb = (int)(k1 - k0 + 1);
+    const double lo = (double)(k0 * fFineChunk), hi = (double)((k1 + 1) * fFineChunk);
+    const std::string r = std::to_string(kv.first), w = std::to_string(fFineChunk);
+    const char *name[4] = {"NPoT_posX_cent_vsEvent_run", "NPoT_posX_reco_vsEvent_run",
+                           "NPoT_posY_cent_vsEvent_run", "NPoT_posY_reco_vsEvent_run"};
+    const char *what[4] = {"recomputed X", "TargetRecoBeam getX", "recomputed Y", "TargetRecoBeam getY"};
+    for (int j = 0; j < 4; ++j) {
+      const std::string title = std::string("mean ") + what[j] + " of selected events per " + w +
+                                " event numbers;event number;mean " + what[j] + " [mm]";
+      TH1D *h = new TH1D((name[j] + r).c_str(), title.c_str(), nb, lo, hi);
+      h->SetDirectory(nullptr);
+      for (const auto &kw : kv.second) {
+        const npot::Sums &s = (j == 0 ? kw.second.xCent : j == 1 ? kw.second.xReco : j == 2 ? kw.second.yCent : kw.second.yReco);
+        if (s.n == 0) continue;
+        const int bin = (int)(kw.first - k0) + 1;
+        h->SetBinContent(bin, s.Mean());
+        h->SetBinError(bin, s.Sem());
+      }
+      RunDir(f, kv.first)->WriteTObject(h);
+      delete h;
+    }
+  }
+}
+
+
+void TargetNPoT::BookEmulHistos(int run)
+{
+  if (fEmulHists.count(run)) return;
+  const std::string r = std::to_string(run);
+  EmulHists h;
+  h.qOverT = new TH1D(("NPoT_xQoverT_run" + r).c_str(),
+                      "Q_{x} / T per bunch (T = nPOT / 14448), nPOT above the cut;Q_{x} / T;events", 600, 0., 30.);
+  h.qOverTvsN = new TProfile(("NPoT_xQoverT_vsNPoT_run" + r).c_str(), "Q_{x} / T vs nPOT;nPOT [e+];mean Q_{x} / T",
+                             50, 0., 50000.);
+  h.dC = new TH1D(("NPoT_xCbarMinusCmax_run" + r).c_str(),
+                  "charge-weighted X channel minus hottest X channel, nPOT above the cut;#bar{c} - c_{max} [channels];events",
+                  320, -8., 8.);
+  h.cMax = new TH1D(("NPoT_xHottestChannel_run" + r).c_str(),
+                    "hottest positive X channel, nPOT above the cut (0 = none);channel id;events", 17, -0.5, 16.5);
+  h.term = new TH1D(("NPoT_xRecoTermSingleBunch_run" + r).c_str(),
+                    "reconstruction X profile mean of one bunch alone, nPOT above the cut;X [mm];events", 500, -50., 50.);
+  h.chargeSigned = new TProfile(("NPoT_stripChargeSigned_run" + r).c_str(),
+                                "mean hit charge per channel, all signs, all data events;channel id;mean charge", 32, 0.5, 32.5);
+  h.chargePos = new TProfile(("NPoT_stripChargePositive_run" + r).c_str(),
+                             "mean positive hit charge per channel (negative as 0), all data events;channel id;mean charge",
+                             32, 0.5, 32.5);
+  h.emulVsReco = new TH2D(("NPoT_getX_rebuiltVsStored_run" + r).c_str(),
+                          "rebuilt vs stored TargetRecoBeam getX, all data events;stored getX [mm];rebuilt getX [mm]",
+                          250, -25., 25., 250, -25., 25.);
+  h.resid = new TH1D(("NPoT_getX_storedMinusRebuilt_run" + r).c_str(),
+                     "stored minus rebuilt getX, all data events;stored - rebuilt [mm];events", 400, -2., 2.);
+  TH1 *all[] = {h.qOverT, h.qOverTvsN, h.dC, h.cMax, h.term, h.chargeSigned, h.chargePos, h.emulVsReco, h.resid};
+  for (TH1 *x : all) x->SetDirectory(nullptr);
+  fEmulHists[run] = h;
+}
+
+
+// Rebuild the reconstruction's getX: ReconstructBeam fills a never-reset X profile, so getX is the running
+// mean over the reco job. A new job (new raw file) is recognised when the stored getX matches this bunch
+// alone and not the running sum.
+void TargetNPoT::EmulateRecoX(const npot::EventInfo &e, int run)
+{
+  if (!evt->TargetRecoEvent || !evt->TargetRecoBeam) return;
+  auto ih = fEmulHists.find(run);
+  if (ih == fEmulHists.end()) return;
+  EmulHists &h = ih->second;
+  EmulState &st = fEmulState[run];
+
+  const int nh = std::min(evt->TargetRecoEvent->GetNHits(), 64);
+  int ch[64];
+  double q[64];
+  for (int i = 0; i < nh; ++i) {
+    ch[i] = evt->TargetRecoEvent->Hit(i)->GetChannelId();
+    q[i] = evt->TargetRecoEvent->Hit(i)->GetEnergy();
+    h.chargeSigned->Fill(ch[i], q[i]);
+    h.chargePos->Fill(ch[i], q[i] > 0. ? q[i] : 0.);
+  }
+  const npot::RecoXTerm t = npot::RecoXProfileTerm(ch, q, nh, e.nPOT, fEmulRunII);
+  st.mismatchHits += t.nIndexMismatch;
+
+  const double off = -9. + (fEmulRuler - 52.);                 // ChId@LocalX0 9, pitch 1 mm, Ruler shift
+  if (e.nPOT >= fMinNPoT && t.t > 0.) {
+    const double ratio = t.qx / t.t;
+    h.qOverT->Fill(ratio);
+    h.qOverTvsN->Fill(e.nPOT, ratio);
+    h.cMax->Fill(t.cmax);
+    if (t.qPos > 0. && t.cmax > 0) { h.dC->Fill(t.cbar - t.cmax); st.sumDC += t.cbar - t.cmax; }
+    if (t.w != 0.) h.term->Fill(t.a / t.w + off);
+    ++st.nRatio; st.sumRatio += ratio;
+    if (ratio > 1.) ++st.nRatioAbove1;
+  }
+  st.runNum += t.a;
+  st.runDen += t.w;
+
+  const double stored = evt->TargetRecoBeam->getX();
+  const double cont = (st.den + t.w != 0) ? (double)((st.num + t.a) / (st.den + t.w)) + off : 0. + off;
+  const double fresh = (t.w != 0.) ? t.a / t.w + off : 0. + off;
+  bool restart = (st.nInJob == 0);
+  if (!restart && std::fabs(stored - fresh) < fEmulTol && std::fabs(stored - cont) >= fEmulTol) restart = true;
+  if (restart) { st.num = t.a; st.den = t.w; st.nInJob = 1; ++st.resets; }
+  else { st.num += t.a; st.den += t.w; ++st.nInJob; }
+  const double rebuilt = restart ? fresh : cont;
+  ++st.n;
+  if (std::fabs(stored - rebuilt) < fEmulTol) ++st.matched; else ++st.unmatched;
+  h.emulVsReco->Fill(stored, rebuilt);
+  h.resid->Fill(stored - rebuilt);
+}
+
+
+void TargetNPoT::WriteEmulHistos(TFile *f)
+{
+  if (!f) return;
+  for (auto &kv : fEmulHists) {
+    TDirectory *d = RunDir(f, kv.first);
+    EmulHists &h = kv.second;
+    TH1 *all[] = {h.qOverT, h.qOverTvsN, h.dC, h.cMax, h.term, h.chargeSigned, h.chargePos, h.emulVsReco, h.resid};
+    for (TH1 *x : all) d->WriteTObject(x);
+  }
 }
 
 
@@ -307,6 +560,7 @@ Bool_t TargetNPoT::Process(){
 
  
   if (!isMC && e.hasTarget && std::isfinite(e.nPOT)) {
+    if (fDoEmul) EmulateRecoX(e, run);                      // every data event, in reading order
     HistoSvc *hSvc = HistoSvc::GetInstance();
     hSvc->FillHisto("NPoT_Valid", e.nPOT);
     fHistValid[run]->Fill(e.nPOT);
@@ -323,6 +577,7 @@ Bool_t TargetNPoT::Process(){
       fHistBeamX[run]->Fill(xt);
       fHistBeamY[run]->Fill(yt);
       fHistBeamXY[run]->Fill(xt, yt);
+      if (fDoPos) FillBeamPosition(e, run);
       if (e.haveQ && e.qNbE > 0) {
         const double rr = e.qTailsE / e.qNbE;
         fHistR[run]->Fill(rr);
@@ -551,6 +806,36 @@ Bool_t TargetNPoT::Finalize()
               << " e+" << std::setprecision(10) << "\n";
     std::cout << "  beam position (Gaussian fit, selected events): X " << b.beamXMean << " +- " << b.beamXSigma
               << " mm, Y " << b.beamYMean << " +- " << b.beamYSigma << " mm\n";
+    if (fPosHists.count(run)) {
+      const PosHists &p = fPosHists[run];
+      std::cout << "  beam position recomputed from the strips (selected events, mean / RMS of the per-bunch values):\n"
+                << std::setprecision(4)
+                << "      X: all strips " << p.xCent->GetMean() << " / " << p.xCent->GetRMS()
+                << "   3 strips " << p.xCent3->GetMean() << " / " << p.xCent3->GetRMS()
+                << "   hottest strip " << p.xMax->GetMean() << " / " << p.xMax->GetRMS()
+                << "   width " << p.xRms->GetMean() << " mm\n"
+                << "      Y: all strips " << p.yCent->GetMean() << " / " << p.yCent->GetRMS()
+                << "   3 strips " << p.yCent3->GetMean() << " / " << p.yCent3->GetRMS()
+                << "   hottest strip " << p.yMax->GetMean() << " / " << p.yMax->GetRMS()
+                << "   width " << p.yRms->GetMean() << " mm\n"
+                << "      reconstruction getX / getY: " << p.xRecoVsCent->GetMean(2) << " / " << p.yRecoVsCent->GetMean(2)
+                << " mm   (X shift applied: " << fPosXShift << " mm)" << std::setprecision(10) << "\n";
+    }
+    if (fEmulState.count(run)) {
+      const EmulState &st = fEmulState[run];
+      std::cout << "  reconstruction getX rebuilt from the hits (all data events, " << (fEmulRunII ? "Run II" : "Run I")
+                << " formula, Ruler " << fEmulRuler << "):\n" << std::setprecision(4)
+                << "      events " << st.n << ", reco jobs (profile restarts) " << st.resets
+                << ", stored getX reproduced within " << fEmulTol << " mm in "
+                << (st.n > 0 ? 100. * (double)st.matched / (double)st.n : nan) << " %\n"
+                << "      Qx/T (nPOT >= " << fMinNPoT << "): mean " << (st.nRatio ? (double)(st.sumRatio / st.nRatio) : nan)
+                << ", above 1 in " << (st.nRatio ? 100. * (double)st.nRatioAbove1 / (double)st.nRatio : nan)
+                << " %; cbar - cmax mean " << (st.nRatio ? (double)(st.sumDC / st.nRatio) : nan) << " channels\n"
+                << "      getX the whole run would converge to: "
+                << (st.runDen != 0 ? (double)(st.runNum / st.runDen) - 9. + (fEmulRuler - 52.) : nan) << " mm";
+      if (st.mismatchHits > 0) std::cout << "   (WARNING: " << st.mismatchHits << " hits with index/channel mismatch)";
+      std::cout << std::setprecision(10) << "\n";
+    }
     std::cout << "  beam centring: largest Y strip is not the core (id " << fAltCore << ") in "
               << (b.nYMax > 0 ? 100. * (double)b.nYMaxOffCore / (double)b.nYMax : nan) << " % of "
               << b.nYMax << " selected events\n";
@@ -620,6 +905,8 @@ Bool_t TargetNPoT::Finalize()
     for (auto &kv : fProfRvsA) RunDir(f, kv.first)->WriteTObject(kv.second);
     for (auto &kv : fHistAsym) RunDir(f, kv.first)->WriteTObject(kv.second);
     for (auto &kv : fHistPedTails) RunDir(f, kv.first)->WriteTObject(kv.second);
+    WritePosHistos(f);
+    WriteEmulHistos(f);
 
     for (auto &kv : fBooks) {
       const npot::RunBook &b = kv.second;

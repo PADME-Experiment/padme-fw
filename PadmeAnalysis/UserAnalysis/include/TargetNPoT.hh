@@ -222,6 +222,96 @@ struct PaperBins {
   }
 };
 
+// beam position from the 16 strips of one view, for one bunch, recomputed from the target hits
+// q[i] = charge of strip i (i = 0..15); strip i sits at firstPos + i * pitch [mm]; only q > 0 is used
+struct StripPos {
+  bool ok = false;                 // at least one strip with q > 0
+  double qSum = 0.;                // sum of the positive charges
+  double cent = 0.;                // charge-weighted mean of all positive strips [mm]
+  double cent3 = 0.;               // charge-weighted mean of the hottest strip and its two neighbours [mm]
+  double hottest = 0.;             // position of the strip with the largest charge [mm]
+  double rms = 0.;                 // charge-weighted RMS of all positive strips [mm]
+  int iMax = -1;                   // index (0..15) of the hottest strip
+};
+
+inline StripPos StripPosition(const double *q, int n, double firstPos, double pitch)
+{
+  StripPos p;
+  long double s0 = 0, s1 = 0, s2 = 0;
+  double qMax = 0.;
+  for (int i = 0; i < n; ++i) {
+    if (!(q[i] > 0.)) continue;
+    const double x = firstPos + i * pitch;
+    s0 += q[i]; s1 += (long double)q[i] * x; s2 += (long double)q[i] * x * x;
+    if (q[i] > qMax) { qMax = q[i]; p.iMax = i; }
+  }
+  if (!(s0 > 0) || p.iMax < 0) return p;
+  p.ok = true;
+  p.qSum = (double)s0;
+  p.cent = (double)(s1 / s0);
+  const double var = (double)(s2 / s0) - p.cent * p.cent;
+  p.rms = var > 0 ? std::sqrt(var) : 0.;
+  p.hottest = firstPos + p.iMax * pitch;
+  long double t0 = 0, t1 = 0;
+  for (int i = std::max(0, p.iMax - 1); i <= std::min(n - 1, p.iMax + 1); ++i) {
+    if (!(q[i] > 0.)) continue;
+    t0 += q[i]; t1 += (long double)q[i] * (firstPos + i * pitch);
+  }
+  p.cent3 = (double)(t1 / t0);     // t0 > 0: the hottest strip is always included
+  return p;
+}
+
+// per fine window of event numbers: recomputed centroid and the reconstruction's getX/getY
+struct PosWin {
+  Sums xCent, yCent, xReco, yReco;
+};
+
+// What TargetReconstruction::ReconstructBeam adds to its X profile histogram (hprofileX) for one bunch.
+// hits are given in the stored order: ch[i] = channel id, q[i] = hit energy (charge), i = hit index.
+// Run II data: positive X hits are filled at their channel id, then the missing charge M = T - Qx at the
+// hottest X channel; T = stored nPOT / chargeToNPOT, Qx = positive charges of hit indices 0..15.
+// The profile is never reset, so getX + 9 = sum(a) / sum(w) over all bunches of the reco job so far.
+struct RecoXTerm {
+  double qx = 0.;          // Qx as the reconstruction computes it (hit index 0..15, positive only)
+  double t = 0.;           // T = nPOT / chargeToNPOT
+  double missing = 0.;     // M = T - Qx
+  double qPos = 0.;        // positive charge on X channels 1..16 (what fills the profile)
+  double cbar = 0.;        // charge-weighted channel of the positive X hits (0 if none)
+  int cmax = 0;            // hottest positive X channel (0 if none: the missing charge then falls outside the histogram)
+  double a = 0.;           // this bunch's sum of weight x channel in the profile statistics
+  double w = 0.;           // this bunch's sum of weights in the profile statistics
+  int nIndexMismatch = 0;  // hits whose index (< 16 or not) disagrees with their channel (X or not)
+};
+
+inline RecoXTerm RecoXProfileTerm(const int *ch, const double *q, int n, double nPOT, bool runII)
+{
+  RecoXTerm r;
+  const double chargeToNPOT = 1. / 1.60217662e-7 / 12. / 36.;   // as in ReconstructBeam (nominal CCD 12 um)
+  long double sa = 0, sw = 0, sp = 0, spc = 0;
+  double qmax = 0.;
+  for (int i = 0; i < n; ++i) {
+    const bool xByIndex = (i < 16), xByChannel = (ch[i] >= 1 && ch[i] <= 16);
+    if (xByIndex != xByChannel) ++r.nIndexMismatch;
+    if (xByIndex && (!runII || q[i] > 0.)) r.qx += q[i];
+    if (ch[i] < 17) {                                   // the reconstruction's X selection
+      if (runII && !(q[i] > 0.)) continue;
+      if (xByChannel) { sa += (long double)q[i] * ch[i]; sw += q[i]; }   // in range 0.5-16.5 of hprofileX
+      if (q[i] > 0.) {
+        if (xByChannel) { sp += q[i]; spc += (long double)q[i] * ch[i]; }
+        if (q[i] > qmax) { qmax = q[i]; r.cmax = ch[i]; }
+      }
+    }
+  }
+  r.t = nPOT / chargeToNPOT;
+  r.missing = runII ? r.t - r.qx : 0.;
+  if (runII && r.cmax >= 1 && r.cmax <= 16) { sa += (long double)r.missing * r.cmax; sw += r.missing; }
+  r.a = (double)sa;
+  r.w = (double)sw;
+  r.qPos = (double)sp;
+  r.cbar = sp > 0 ? (double)(spc / sp) : 0.;
+  return r;
+}
+
 enum ChunkStatus { kGood = 0, kBad = 1, kUnrated = 2 };
 inline const char *StatusName(int s) { return s == kGood ? "good" : (s == kBad ? "bad" : "unrated"); }
 
@@ -678,6 +768,13 @@ private:
   void FillTargetProfile(npot::EventInfo &e);     
   void FillYCharges(npot::EventInfo &e) const;    
   void FitMonitors(npot::RunBook &b, TDirectory *d); 
+  void BookPosHistos(int run);
+  void BeamPosition(npot::StripPos &px, npot::StripPos &py) const;
+  void FillBeamPosition(const npot::EventInfo &e, int run);
+  void WritePosHistos(TFile *f);
+  void BookEmulHistos(int run);
+  void EmulateRecoX(const npot::EventInfo &e, int run);
+  void WriteEmulHistos(TFile *f);
 
   
   int                RunNumber()   const;
@@ -700,6 +797,14 @@ private:
   double            fPaperScale;        
   double            fPaperOffset;       
   double            fPaperNSigma;        
+  bool              fDoPos;              // NPOT_POS: recompute the beam position from the strips
+  double            fPosX0Ch, fPosY0Ch;  // channel id at local X = 0 and Y = 0 (9 and 25, as Target.cfg)
+  double            fPosPitch;           // strip pitch [mm]
+  double            fPosXShift;          // added to X [mm]; Ruler - 52 gives the reconstruction's frame
+  bool              fDoEmul;             // NPOT_XEMUL: rebuild the reconstruction's getX from the hits
+  bool              fEmulRunII;          // NPOT_EMUL_RUNII: reconstruction ran with RunIInPOTcalc 1
+  double            fEmulRuler;          // NPOT_EMUL_RULER: Ruler of the reconstruction (52)
+  double            fEmulTol;            // NPOT_EMUL_TOL: match tolerance [channel units = mm]
 
   
   std::map<int, npot::RunBook> fBooks;
@@ -720,6 +825,41 @@ private:
   std::map<int, TProfile *>    fProfRvsA;     
   std::map<int, TH1D *>        fHistAsym;     
   std::map<int, TH1D *>        fHistPedTails; 
+
+  // beam position recomputed from the strips of each bunch
+  struct PosHists {
+    TH1D *xCent = nullptr, *yCent = nullptr;       // charge-weighted mean, all positive strips
+    TH1D *xCent3 = nullptr, *yCent3 = nullptr;     // hottest strip and its two neighbours
+    TH1D *xMax = nullptr, *yMax = nullptr;         // hottest strip
+    TH1D *xRms = nullptr, *yRms = nullptr;         // charge-weighted RMS
+    TH2D *xyCent = nullptr;                        // Y vs X centroid
+    TH2D *xRecoVsCent = nullptr, *yRecoVsCent = nullptr;   // getX vs centroid X, getY vs centroid Y
+    TH2D *nPotVsXCent = nullptr, *nPotVsYCent = nullptr;   // nPOT vs centroid
+  };
+  std::map<int, PosHists>                         fPosHists;
+  std::map<int, std::map<long long, npot::PosWin>> fPosWin;   // key = event number / fFineChunk
+
+  // rebuild of the reconstruction's getX (running mean of the never-reset X profile)
+  struct EmulHists {
+    TH1D *qOverT = nullptr;          // Qx / T per bunch
+    TProfile *qOverTvsN = nullptr;   // Qx / T vs nPOT
+    TH1D *dC = nullptr;              // cbar - cmax [channels]
+    TH1D *cMax = nullptr;            // hottest positive X channel (0 = none)
+    TH1D *term = nullptr;            // this bunch's own profile mean, in mm (what one bunch alone would give)
+    TProfile *chargeSigned = nullptr;   // mean charge per channel 1..32, all signs
+    TProfile *chargePos = nullptr;      // mean positive charge per channel 1..32 (negative counted as 0)
+    TH2D *emulVsReco = nullptr;      // rebuilt vs stored getX
+    TH1D *resid = nullptr;           // stored - rebuilt getX
+  };
+  struct EmulState {
+    long double num = 0, den = 0;          // running sums of the current reco job
+    long double runNum = 0, runDen = 0;    // sums over the whole run (as if one reco job)
+    long long n = 0, nInJob = 0, resets = 0, matched = 0, unmatched = 0, mismatchHits = 0;
+    long long nRatio = 0, nRatioAbove1 = 0;
+    long double sumRatio = 0, sumDC = 0;
+  };
+  std::map<int, EmulHists>     fEmulHists;
+  std::map<int, EmulState>     fEmulState;
   int                          fCurRun;
   npot::RunBook               *fCurBook;
 };

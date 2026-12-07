@@ -79,9 +79,9 @@ EventAction::EventAction(RunAction *run)
   fEnableSaveSAC = 0;
   fEnableSaveVeto = 0;
 
-  foutECalML = run->GetOutputTextFileECalML();
+  //foutECalML = run->GetOutputTextFileECalML();
   //  foutHits = run->GetOutputTextFileHits();
-  foutTruth = run->GetOutputTextFileTruth();
+  //foutTruth = run->GetOutputTextFileTruth();
 }
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
@@ -480,9 +480,9 @@ void EventAction::EndOfEventAction(const G4Event *evt)
   
   const auto& cg = CalibTruth::GetInstance()->Get();
   //(*foutTruth) << cg.size();                      
-  for (const auto& g : cg)
-    (*foutTruth) << " " << g.ptype << " " << g.E << " " << g.X << " " << g.Y;// << " " << g.T;
-  (*foutTruth) << std::endl;
+  //for (const auto& g : cg)
+   // (*foutTruth) << " " << g.ptype << " " << g.E << " " << g.X << " " << g.Y;// << " " << g.T;
+ // (*foutTruth) << std::endl;
 }
 
 void EventAction::AddECryHits(ECalHitsCollection *hcont)
@@ -578,7 +578,7 @@ void EventAction::AddECryHits(ECalHitsCollection *hcont)
       {
         MatQtot[yy][xx] = GetCharge(MatEtot[yy][xx]);
         // For 2D networks
-        (*(foutECalML)) << std::setw(7) << std::setprecision(2) << MatEtot[yy][xx] << "  ";
+        //(*(foutECalML)) << std::setw(7) << std::setprecision(2) << MatEtot[yy][xx] << "  ";
 
         // For 3D networks, uncomment tt loop
         //	(*(foutECalML)) <<fECalWaveForm[xx][yy][tt] << " ";
@@ -591,7 +591,7 @@ void EventAction::AddECryHits(ECalHitsCollection *hcont)
     //(*(foutECalML)) << std::endl;
     //}
 
-  (*(foutECalML)) << std::endl;
+    // (*(foutECalML)) << std::endl;
   //(*(foutHits)) << std::endl;
 }
 

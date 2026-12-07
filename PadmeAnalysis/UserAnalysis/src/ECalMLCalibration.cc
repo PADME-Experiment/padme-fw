@@ -22,6 +22,7 @@ Bool_t ECalMLCalibration::InitHistos(){
   hSvcVal->BookHisto2(this->GetName()+"_NECal_vs_NECalML",10,0.0,10.0,10,0.0,10.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalML_NHits",100,0.0,100.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalML_NHits",100,0.0,100.0);
+  hSvcVal->BookHisto2(this->GetName()+"_ECalML_calib_all",600,0.0,300.0,2000,0.0,1000.0);
 
   for(int i = 0;i<32;i++){
     for(int j=0;j<32;j++) {
@@ -67,8 +68,8 @@ Bool_t ECalMLCalibration::Process(){
   TRecoVHit* ECalhit=NULL;
   TRecoVHit* ECalMLhit=NULL;
   
-  Int_t ECalHits;
-  Int_t ECalMLHits;
+  Int_t NHitsECal;
+  Int_t NHitsECalML;
 
   Int_t Channel;
   Float_t Energy;
@@ -91,11 +92,11 @@ Bool_t ECalMLCalibration::Process(){
       }
     }
     
-    ECalHits=evt->ECalRecoEvent->GetNHits();
-    ECalMLHits=evt->ECalMLRecoEvent->GetNHits();
+    NHitsECal=evt->ECalRecoEvent->GetNHits();
+    NHitsECalML=evt->ECalMLRecoEvent->GetNHits();
 
     
-    for (int i=0;i<ECalHits;i++){
+    for (int i=0;i<NHitsECal;i++){
       ECalhit=evt->ECalRecoEvent->Hit(i);
       Channel=ECalhit->GetChannelId();
       //Energy=ECalhit->GetEnergy();
@@ -117,7 +118,7 @@ Bool_t ECalMLCalibration::Process(){
       // }
     }
     
-    for (int i=0;i<ECalMLHits;i++){
+    for (int i=0;i<NHitsECalML;i++){
     
       ECalMLhit=evt->ECalMLRecoEvent->Hit(i);
       ChannelML=ECalMLhit->GetChannelId();
@@ -145,14 +146,14 @@ Bool_t ECalMLCalibration::Process(){
 	if (ECal[i][j]==1 && ECalML[i][j]==1){
 	  
 	  
-	  for (int ii=0;ii<ECalHits;ii++){
+	  for (int ii=0;ii<NHitsECal;ii++){
 	    ECalhit=evt->ECalRecoEvent->Hit(ii);
 	    Channel=ECalhit->GetChannelId();	    
 	    if(Channel /100 == i && j==Channel%100)
 	      break;
 	  }
 	  
-	  for (int ii=0;ii<ECalMLHits;ii++){    
+	  for (int ii=0;ii<NHitsECalML;ii++){    
 	    ECalMLhit=evt->ECalMLRecoEvent->Hit(ii);
 	    ChannelML=ECalMLhit->GetChannelId();
 	    if(ChannelML /100 == i && j==ChannelML%100)
@@ -173,6 +174,7 @@ Bool_t ECalMLCalibration::Process(){
 	    //std::cout<<"We have a match! Channel: "<<(100*i+j)<<" Time difference "<<(Time-TimeML)<<std::endl;
 	    
 	    if((Time-TimeML)>7 && (Time-TimeML)<12){
+	      hSvc->FillHisto2(this->GetName()+"_ECalML_calib_all",Energy, EnergyML);
 	      hSvc->FillHisto2(this->GetName()+"_ECalML_calib_"+std::to_string(100*i+j),Energy, EnergyML);
 	      hSvc->FillHistoProf(this->GetName()+"_ECalML_calib_profile"+std::to_string(100*i+j),Energy, EnergyML);
 	      }

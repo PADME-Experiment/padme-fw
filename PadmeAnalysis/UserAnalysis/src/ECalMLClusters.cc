@@ -10,14 +10,34 @@ ECalMLClusters::ECalMLClusters(const char *s,int valid, int verb)
 
 ECalMLClusters::ECalMLClusters(const char *s):
   PadmeVAnalyser(s)
-{;}
+{
+
+  FILE* coeffFile = fopen("/home/kalina/software/padme-fw/PadmeAnalysis/2026_UPCalibCoefficients_Hits.dat", "r");
+  FILE* constFile = fopen("/home/kalina/software/padme-fw/PadmeAnalysis/2026_UPCalibConstants_Hits.dat", "r");
+  //float coefficients[32][32];
+  //float constants[32][32];
+  for (int i = 0; i < 32; ++i) {
+    for (int j = 0; j < 32; ++j) {
+      if (fscanf(coeffFile, "%f", &coefficients[i][j]) != 1) {
+  	fprintf(stderr, "Error reading coefficient matrix element.\n");
+   	break;
+      }
+      if (fscanf(constFile, "%f", &constants[i][j]) != 1) {
+   	fprintf(stderr, "Error reading constant matrix element.\n");
+   	break;
+      }
+    }
+  }
+  fclose(coeffFile);
+  fclose(constFile);
+}
 
 Bool_t ECalMLClusters::InitHistos(){
 
   HistoSvc* hSvcVal =  HistoSvc::GetInstance();
   hSvcVal->makeFileDir(GetName());
-  hSvcVal->BookHisto(this->GetName()+"_ECalML_NHits",100,0.0,100.0);
-  hSvcVal->BookHisto(this->GetName()+"_ECal_NHits",100,0.0,100.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECalML_NHits",100,0.0,1000.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECal_NHits",100,0.0,1000.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalClusters_NHits",100,0,100.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalMLClusters_NHits",100,0,100.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalMLClusters_Energy",100,0.0,500.0);
@@ -31,10 +51,12 @@ Bool_t ECalMLClusters::InitHistos(){
   hSvcVal->BookHisto(this->GetName()+"_ECal_2Clusters_TimeDiff_PeakEnergy",800,-100.0,100.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalClusterEnergy",1000,0.0,2000.0);
   hSvcVal->BookHisto(this->GetName()+"_ECal_TotalClusterEnergy",1000,0.0,2000.0);
-  hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus",1000,0.0,2000.0);
-  hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus2ns",1000,0.0,2000.0);
-  hSvcVal->BookHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus",1000,0.0,2000.0);
-  hSvcVal->BookHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus2ns",1000,0.0,2000.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus",700,0.0,700.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus2ns",700,0.0,700.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus",700,0.0,700.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus2ns",700,0.0,700.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus2ns_inRadius",1000,0.0,1000.0);
+  hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus2ns_inRadius",1000,0.0,1000.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalML_TotalHitsEnergy",1000,0.0,2000.0);
   hSvcVal->BookHisto(this->GetName()+"_ECal_TotalHitsEnergy",1000,0.0,2000.0);
   hSvcVal->BookHisto(this->GetName()+"_ECalML_InvariantMassSQ",2000,0.0,1000.0);
@@ -69,6 +91,21 @@ double ECalMLClusters::ComputeInvariantMass(Double_t E1, Double_t E2, Double_t P
   Double_t R = sqrt( (PosX1-PosX2)*(PosX1-PosX2) + (PosY1-PosY2)*(PosY1-PosY2) ); 
   M = (E1*E2*R*R)/(Z*Z); 
   return M;
+}
+
+double ECalMLClusters::ComputeCalibratedCluEnergy(TRecoVCluster* clu){
+  int ChX=(clu->GetChannelId())/100;
+  int ChY=(clu->GetChannelId())%100;
+
+  //return (double)((((coefficients[ChX][ChY])*(clu->GetEnergy()))+(constants[ChX][ChY])));
+  return clu->GetEnergy();
+
+}
+
+double ECalMLClusters::ComputeClusterRadius(TRecoVCluster* clu){
+  TVector3 pos    =  clu->GetPosition();
+  double ClRadius = sqrt(pos.X()*pos.X()+pos.Y()*pos.Y());
+  return ClRadius  ;
 }
 
 Bool_t ECalMLClusters::Process(){
@@ -129,8 +166,8 @@ Bool_t ECalMLClusters::Process(){
     cluML    = evt->ECalMLRecoCl->Element(i);
     if(cluML) {
       hSvc->FillHisto(this->GetName()+"_ECalMLClusters_NHits", cluML->GetNHitsInClus());
-      hSvc->FillHisto(this->GetName()+"_ECalMLClusters_Energy", cluML->GetEnergy());
-      eTotClML += cluML->GetEnergy();
+      hSvc->FillHisto(this->GetName()+"_ECalMLClusters_Energy",ComputeCalibratedCluEnergy(cluML));
+      eTotClML +=ComputeCalibratedCluEnergy(cluML);
       
     }
   }
@@ -173,12 +210,12 @@ Bool_t ECalMLClusters::Process(){
     cluML    = evt->ECalMLRecoCl->Element(i);
     cluML2    = evt->ECalMLRecoCl->Element(i+1);
     if(cluML&&cluML2) {
-      //hSvc->FillHisto(this->GetName()+"_ECalML_2Clusters_Energy", cluML->GetEnergy());
+      //hSvc->FillHisto(this->GetName()+"_ECalML_2Clusters_Energy",ComputeCalibratedCluEnergy(cluML));
       time1 = cluML->GetTime();
       time2 = cluML2->GetTime();
       hSvc->FillHisto(this->GetName()+"_ECalML_2Clusters_TimeDiff", time2-time1);
 
-      //eTotClML2 += cluML->GetEnergy();
+      //eTotClML2 +=ComputeCalibratedCluEnergy(cluML);
 
       pos1ML=cluML->GetPosition();
       pos2ML=cluML2->GetPosition();
@@ -186,21 +223,22 @@ Bool_t ECalMLClusters::Process(){
       hSvc->FillHisto(this->GetName()+"_ECalMLClusters_NHits_2clus", cluML->GetNHitsInClus());
       hSvc->FillHisto(this->GetName()+"_ECalMLClusters_NHits_2clus", cluML2->GetNHitsInClus());
 
-      eTotClML2clus = cluML->GetEnergy()+cluML2->GetEnergy();
+      eTotClML2clus =cluML->GetEnergy()+cluML2->GetEnergy();
       if(eTotClML2clus>330 && eTotClML2clus<450)
 	    {
 	      hSvc->FillHisto(this->GetName()+"_ECalML_2Clusters_TimeDiff_PeakEnergy",(cluML->GetTime() - cluML2->GetTime()));
 	    }
       if(fabs(cluML->GetTime() - cluML2->GetTime())<5.)
 	{
-	  eTotClML2 = cluML->GetEnergy()+cluML2->GetEnergy();
+	  eTotClML2 =cluML->GetEnergy()+cluML2->GetEnergy();
 	  hSvc->FillHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus", eTotClML2);
  	}
-      if(fabs(cluML->GetTime() - cluML2->GetTime())<2.)
+      if(fabs(cluML->GetTime() - cluML2->GetTime())<1.)
 	{
-	  eTotClML2prim = cluML->GetEnergy()+cluML2->GetEnergy();
+	  eTotClML2prim =cluML->GetEnergy()+cluML2->GetEnergy();
 	  
-	  hSvc->FillHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus2ns", eTotClML2prim);
+	  hSvc->FillHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus2ns", eTotClML2prim*1.09);
+	  if(ComputeClusterRadius(cluML)>100. && ComputeClusterRadius(cluML)<270. && ComputeClusterRadius(cluML2)>100 && ComputeClusterRadius(cluML2)<270.) hSvc->FillHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus2ns_inRadius", eTotClML2prim);
 	  MinvSQML=ComputeInvariantMass(cluML->GetEnergy(),cluML2->GetEnergy(),pos1ML.X(),pos2ML.X(),pos1ML.Y(),pos2ML.Y());
 	  hSvc->FillHisto(this->GetName()+"_ECalML_InvariantMassSQ", MinvSQML);
 	  hSvc->FillHisto(this->GetName()+"_ECalML_InvariantMass", sqrt(MinvSQML));
@@ -215,20 +253,20 @@ Bool_t ECalMLClusters::Process(){
     }
     }
     //if(Nclus==2){
-    for (Int_t i=0; i<NclusML; ++i){
+    for (Int_t i=0; i<Nclus; ++i){
   
     // hSvc->FillHisto(this->GetName()+"_ECalML_TotalClusterEnergy_2Clus", eTotClML2);
     clu    = evt->ECalRecoCl->Element(i);
     clu2    = evt->ECalRecoCl->Element(i+1);
     if(clu&&clu2) {
-      //hSvc->FillHisto(this->GetName()+"_ECalML_2Clusters_Energy", cluML->GetEnergy());
+      //hSvc->FillHisto(this->GetName()+"_ECalML_2Clusters_Energy",ComputeCalibratedCluEnergy(cluML));
       time1 = clu->GetTime();
       time2 = clu2->GetTime();
       hSvc->FillHisto(this->GetName()+"_ECal_2Clusters_TimeDiff", time2-time1);
 
       pos1=clu->GetPosition();
       pos2=clu2->GetPosition();
-      //eTotClML2 += cluML->GetEnergy();
+      //eTotClML2 +=ComputeCalibratedCluEnergy(cluML);
       hSvc->FillHisto(this->GetName()+"_ECalClusters_NHits_2clus", clu->GetNHitsInClus());
       hSvc->FillHisto(this->GetName()+"_ECalClusters_NHits_2clus", clu2->GetNHitsInClus());
 
@@ -242,10 +280,11 @@ Bool_t ECalMLClusters::Process(){
 	  eTotCl2 = clu->GetEnergy()+clu2->GetEnergy();
 	  hSvc->FillHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus", eTotCl2);
 	}
-      if(fabs(clu->GetTime() - clu2->GetTime())<2.)
+      if(fabs(clu->GetTime() - clu2->GetTime())<1.)
 	{
 	  eTotCl2prim = clu->GetEnergy()+clu2->GetEnergy();
 	  hSvc->FillHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus2ns", eTotCl2prim);
+	  if(ComputeClusterRadius(clu)>100. && ComputeClusterRadius(clu2)<270. && ComputeClusterRadius(clu2)>100 && ComputeClusterRadius(clu2)<270.) hSvc->FillHisto(this->GetName()+"_ECal_TotalClusterEnergy_2Clus2ns_inRadius", eTotCl2prim);
 	  MinvSQ=ComputeInvariantMass(clu->GetEnergy(),clu2->GetEnergy(),pos1.X(),pos2.X(),pos1.Y(),pos2.Y());
 	  hSvc->FillHisto(this->GetName()+"_ECal_InvariantMassSQ", MinvSQ);
 	  hSvc->FillHisto(this->GetName()+"_ECal_InvariantMass", sqrt(MinvSQ));

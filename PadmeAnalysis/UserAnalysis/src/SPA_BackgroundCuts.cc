@@ -38,6 +38,7 @@ Bool_t SPA_BackgroundCuts::InitHistos()
   hSvcVal->BookHisto("Target_NPots", 50000, 0.0, 50000.0);
   hSvcVal->BookHisto("Target_X", 50, -25.0, 25.0);
   hSvcVal->BookHisto("Target_Y", 50, -25.0, 25.0);
+  hSvcVal->BookHisto("Target_Z", 50, -25.0, 25.0);
   hSvcVal->BookHisto2("Target_XY", 50, -25.0, 25.0, 50, -25.0, 25.0);
 
   // PVeto only histograms for all clusters
@@ -113,7 +114,7 @@ Bool_t SPA_BackgroundCuts::InitHistos()
   hSvcVal->BookHisto("ECal_2clu_DeltaT_closest", 800, -400.0, 400.0);
 
   // ECal gamma gamma
-  hSvcVal->BookHisto("GammaGamma_EnergySum", 500, 0.0, 500.0);
+  hSvcVal->BookHisto("GammaGamma_EnergySum", 500, 0.0, 1000.0);
   hSvcVal->BookHisto("GammaGamma_EnergySum_0_pi/3.0", 500, 0.0, 500.0);
   hSvcVal->BookHisto("GammaGamma_EnergySum_pi/3.0_2.0pi/3.0", 500, 0.0, 500.0);
   hSvcVal->BookHisto("GammaGamma_EnergySum_2.0pi/3.0_pi", 500, 0.0, 500.0);
@@ -737,12 +738,13 @@ TLorentzVector SPA_BackgroundCuts::ComputeCMMomentum(Double_t xt, Double_t yt, D
   TVector3 cluPos;
   cluPos.SetXYZ(PosX, PosY, 2508.31);
   TVector3 targetPos;
-  // targetPos.SetXYZ(0,0,-1028);
-  targetPos.SetXYZ(xt, yt, zt);
+  targetPos.SetXYZ(0,0,-1028);
+  //targetPos.SetXYZ(xt, yt, zt);
   TVector3 cluMom = cluPos - targetPos;
   cluMom *= (1. / cluMom.Mag());
   TVector3 COGPos;
-  COGPos.SetXYZ(2.1, 0.67, 2508.31);
+  //COGPos.SetXYZ(2.1, 0.67, 2508.31);
+  COGPos.SetXYZ(0.0, 0.0, 2508.31);
   TVector3 boost = COGPos - targetPos;
   boost *= (beta / boost.Mag());
   Double_t cosa = cluMom.Dot(boost) / (cluMom.Mag() * boost.Mag());
@@ -1333,7 +1335,8 @@ Bool_t SPA_BackgroundCuts::Process()
 
 
       cluECal = evt->ECalRecoCl->Element(i);
-      cluEnergy = CalibrateEnergy(cluECal->GetEnergy(), cluX, cluY);
+      //cluEnergy = CalibrateEnergy(cluECal->GetEnergy(), cluX, cluY);
+      cluEnergy = cluECal->GetEnergy();
       cluTime = cluECal->GetTime();
       cluX = cluECal->GetPosition().X();
       cluY = cluECal->GetPosition().Y();
@@ -1401,7 +1404,7 @@ Bool_t SPA_BackgroundCuts::Process()
         hSvc->FillHisto2("MissingMassRadius_Ecut60MeV", MissingMass, cluRadius);
         hSvc->FillHisto2("MissingMomentumMissingTheta_Ecut60MeV", MissingMomentum, MissingTheta);
       }
-      if (cluRadius > 90. && cluRadius < 270.)
+      if (cluRadius > 150.76 && cluRadius < 270.)
       {
         // if(cluChY>3.&&cluChY<26.){
         if (cluEnergy > 30.)
@@ -1462,6 +1465,7 @@ Bool_t SPA_BackgroundCuts::Process()
 
             cluECal2 = evt->ECalRecoCl->Element(j);
             // clu2Energy = eCalib*(cluECal2->GetEnergy());
+            clu2Energy = cluECal2->GetEnergy();
             clu2X = cluECal2->GetPosition().X();
             clu2Y = cluECal2->GetPosition().Y();
             //clu2Z = cluECal2->GetPosition().Z();
@@ -1492,6 +1496,13 @@ Bool_t SPA_BackgroundCuts::Process()
                 {
                   if (energySum > eCalib * eSumMClow && energySum < eCalib * eSumMChigh)
                   {
+		    //fcoordout << cluEnergy << " " << cluX << " " << cluY << " " << cluZ << " " << clu2Energy << " " << clu2X << " " << clu2Y << " " << clu2Z << "\n";
+		    TLorentzVector clu4Mom = ComputeCMMomentum(-14.3, 0.35, -1028, cluX, cluY, cluZ);
+                    TLorentzVector clu24Mom = ComputeCMMomentum(-14.3, 0.35, -1028, clu2X, clu2Y, clu2Z);
+                    cluTheta = clu4Mom.Vect().Theta();
+                    // std::cout<<"Theta1: "<<cluTheta<<std::endl;
+                    clu2Theta = clu24Mom.Vect().Theta();
+
                     sumTheta = cluTheta + clu2Theta;
                     deltaPhi = cluPhi - clu2Phi;
                     hSvc->FillHisto("GammaGamma_SumTheta", sumTheta);
@@ -1536,11 +1547,19 @@ Bool_t SPA_BackgroundCuts::Process()
                 // Data
                 if (!(evt->RecoEvent->GetEventStatusBit(TRECOEVENT_STATUSBIT_SIMULATED)))
                 {
-                  if (energySum > eCalib * eSumDatalow && energySum < eCalib * eSumDatahigh)
+                  if (energySum > 210.0 && energySum < 350.0)
                   {
                     cluTheta = 0;
                     clu2Theta = 0;
-                    // fcoordout << cluEnergy << " " << cluX << " " << cluY << " " << cluZ << " " << clu2Energy << " " << clu2X << " " << clu2Y << " " << clu2Z << "\n";
+                    if(cluEnergy>102.961 && cluEnergy<185.0 && clu2Energy>99.8 && clu2Energy<185.0){
+
+
+
+
+
+                      
+                    fcoordout << cluEnergy << " " << cluX << " " << cluY << " " << cluZ << " " << clu2Energy << " " << clu2X << " " << clu2Y << " " << clu2Z << "\n";
+                  }
                     //  for(Double_t xt=-20.; xt<21.; xt++){
                     //   for(Double_t yt=-20.; yt<21.; yt++){
                     //   for(Double_t zt=-1040.; zt<-999.; zt++){
@@ -1636,9 +1655,9 @@ Bool_t SPA_BackgroundCuts::Process()
                     //  }
                     // }
                     //}
-                  }
+                  //}
                 }
-                //}
+                }
               }
             }
           }

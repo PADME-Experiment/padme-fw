@@ -141,6 +141,7 @@ struct NTEvent{
  class TTree;
  class TH1D;
  class TH2D;
+ class TProfile2D;
 
  const G4int MaxHisto = 200;
 
@@ -162,6 +163,8 @@ public:
 
     void FillHisto(G4int id, G4double bin, G4double weight = 1.0);
     void FillHisto2(G4int id, G4double bin, G4double ybin, G4double weight = 1.0);
+    void FillHistoProf2D(G4int ih, G4double xbin, G4double ybin, G4double zbin,  G4double weight = 1.0);
+
     void Normalize(G4int id, G4double fac);    
 
     void FillNtuple(NTEvent* Evt);
@@ -177,7 +180,8 @@ public:
     
     TFile*   rootFile;
     TH1D*    histo[MaxHisto];            
-    TH2D*    histo2[MaxHisto];            
+    TH2D*    histo2[MaxHisto];    
+    TProfile2D* histoProf2D[MaxHisto];        
     TTree*   ntupl;    
 
   TTree* ntSim;

@@ -1,5 +1,6 @@
 #include <TH1D.h>
 #include <TH2D.h>
+#include <TProfile2D.h>
 #include <TFile.h>
 #include <TTree.h>
 #include <CLHEP/Units/SystemOfUnits.h>
@@ -66,7 +67,7 @@ void HistoManager::book()
   if (!histo[6]) G4cout << "\n can't create histo 6" << G4endl;  
   histo[7] = new TH1D("h7", "ECluster",1100,0.,1100.);
   if (!histo[7]) G4cout << "\n can't create histo 7" << G4endl;  
-  histo[8] = new TH1D("h8", "Theta", 200,0.,4.);
+  histo[8] = new TH1D("h8", "Theta", 1000,0.,1.);
   if (!histo[8]) G4cout << "\n can't create histo 8" << G4endl;  
   histo[9] = new TH1D("h9", "MMiss2", 475,-50.,900.);
   if (!histo[9]) G4cout << "\n can't create histo 9" << G4endl;  
@@ -109,7 +110,10 @@ void HistoManager::book()
   if (!histo2[8]) G4cout << "\n can't create histo 18" << G4endl;
   histo2[9] = new TH2D("h29", "Energy vs Theta Annhi ",200,50.,450.,50,0.,10.);
   if (!histo2[9]) G4cout << "\n can't create histo 19" << G4endl;
- 
+
+  histoProf2D[1] = new TProfile2D("hP1", "Profile X Y cell energy", 600, -300.0, 300.0, 600, -300.0, 300.0, 0.0, 500.0);
+  if (!histoProf2D) G4cout << "\n can't create histo prof 2d 1" << G4endl;
+
   // Additional histos for TimePix
   double TPixXmin= -14.1/2;
   double TPixXmax= TPixXmin+14.1*6;
@@ -395,22 +399,22 @@ void HistoManager::book()
   histo2[95] = new TH2D("h95","MylarW beam spot",TarXBins,TarXmin,TarXmax,TarYBins,TarYmin,TarYmax);
   if (!histo2[95]) G4cout << "\n can't create histo 95" << G4endl;
   histo2[96] = new TH2D("h96","MylarW XvsE",TarXBins,TarXmin,TarXmax,200,300.,500.);
-  if (!histo2[96]) G4cout << "\n can't create histo 96" << G4endl;
+  if (!histo2[96])
+    G4cout << "\n can't create histo 96" << G4endl;
 
-  histo2[97] = new TH2D("h97","MylarW ThetavsE",TarXBins,TarXmin,TarXmax,400,-0.02,0.020);
-  if (!histo2[97]) G4cout << "\n can't create histo 97" << G4endl;
+  histo2[97] = new TH2D("h97", "MylarW ThetavsE", TarXBins, TarXmin, TarXmax, 400, -0.02, 0.020);
+  if (!histo2[97])
+    G4cout << "\n can't create histo 97" << G4endl;
 
-
-
-
-
-
-
-
-
-
-
-
+  histo[98] = new TH1D("h98", "Petno Process", 6, -1.0, 5.0);
+  histo2[99] = new TH2D("h99", "Bremsstrahlung XY", 600, -300.0, 300.0, 600, -300.0, 300.0);
+  histo2[100] = new TH2D("h100", "Annihilation XY", 600, -300.0, 300.0, 600, -300.0, 300.0);
+  histo2[101] = new TH2D("h101", "Ionisation XY", 600, -300.0, 300.0, 600, -300.0, 300.0);
+  histo[102] = new TH1D("h102", "Petno Vertex X", 2000, -1000.0, 1000.0);
+  histo[103] = new TH1D("h103", "Petno Vertex Y", 2000, -1000.0, 1000.0);
+  histo[104] = new TH1D("h104", "Petno Vertex Z", 10000, -5000.0, 5000.0);
+  histo[105] = new TH1D("h105", "Petno Theta", 1000, 0.0, 1.0);
+  
   //Hystogram of generated variables 30-39
   histo2[30] = new TH2D("h30", "Energy vs Theta Gen ",275,0.,550.,60,0.,12.);
   if (!histo2[30]) G4cout << "\n can't create histo 30" << G4endl;
@@ -435,6 +439,7 @@ void HistoManager::book()
   histo2[39] = new TH2D("h39", "Gamma energy vs angle Ann",315,0.,3.15,300,0.,600.);
   if (!histo2[39]) G4cout << "\n can't create histo 39" << G4endl;
 
+  
   // create 1 ntuple in subdirectory "tuples"
   //
   ntupl = new TTree("U102", "Envent");
@@ -584,6 +589,20 @@ void HistoManager::FillHisto2(G4int ih, G4double xbin, G4double ybin, G4double w
     return;
   }
   if  (histo2[ih]) {histo2[ih]->Fill(xbin, ybin, weight); }
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void HistoManager::FillHistoProf2D(G4int ih, G4double xbin, G4double ybin, G4double zbin,  G4double weight)
+{
+   if (ih >= MaxHisto) {
+    G4cout << "---> warning from HistoManager::FillHisto() : histo prof 2D " << ih
+           << " does not exist. (xbin=" <<xbin<<" "<<ybin<< " weight=" << weight << ")"
+           << G4endl;
+    return;
+  }
+   if  (histoProf2D[ih]) {histoProf2D[ih]->Fill(xbin, ybin, zbin, weight); }
+ 
 }
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......

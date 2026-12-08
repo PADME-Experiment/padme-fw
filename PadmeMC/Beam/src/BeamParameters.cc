@@ -33,6 +33,11 @@ BeamParameters::BeamParameters()
   fMicroBunchTimeLength = 0.150*ns;
   fMicroBunchTimeDelay = 0.350*ns;
 
+  fBunchTimeFromHisto = false;
+  fBunchTimeHistoFilename = "";
+  fBunchTimeHistoName = "";
+  fBunchTimeHistoShift = 0.*ns;
+
   // Position and spread of beam at Target front face (use default Target position: can be changed)
   fBeamCenterPosX = 0.*cm;
   fBeamCenterPosY = 0.*cm;

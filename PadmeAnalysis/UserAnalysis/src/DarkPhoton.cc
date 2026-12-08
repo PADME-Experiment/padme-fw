@@ -24,11 +24,6 @@ DarkPhoton::DarkPhoton(const char *s, int valid, int verb)
 
 DarkPhoton::DarkPhoton(const char *s) : PadmeVAnalyser(s)
 {
-  filecoord = "gamma_gamma_coord_" + std::to_string(getpid()) + ".txt";
-  fcoordout.open(filecoord);
-
-  LoadBremPars("config/FitCoefficients.txt");
-
   fProcessMC = false;
   fProcessTarget = true;
   fProcessPVeto = false;
@@ -76,6 +71,11 @@ DarkPhoton::DarkPhoton(const char *s) : PadmeVAnalyser(s)
 
 Bool_t DarkPhoton::InitHistos()
 {
+  filecoord = "gamma_gamma_coord_" + std::to_string(getpid()) + ".txt";
+  fcoordout.open(filecoord);
+
+  LoadBremPars("config/FitCoefficients.txt");
+
 
   HistoSvc *hSvcVal = HistoSvc::GetInstance();
 

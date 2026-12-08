@@ -10,10 +10,18 @@ ECalMLClusters::ECalMLClusters(const char *s,int valid, int verb)
 
 ECalMLClusters::ECalMLClusters(const char *s):
   PadmeVAnalyser(s)
-{
+{;}
+
+Bool_t ECalMLClusters::InitHistos(){
 
   FILE* coeffFile = fopen("/home/kalina/software/padme-fw/PadmeAnalysis/2026_UPCalibCoefficients_Hits.dat", "r");
   FILE* constFile = fopen("/home/kalina/software/padme-fw/PadmeAnalysis/2026_UPCalibConstants_Hits.dat", "r");
+  if (!coeffFile || !constFile) {
+    fprintf(stderr, "ECalMLClusters: cannot open the calibration files\n");
+    if (coeffFile) fclose(coeffFile);
+    if (constFile) fclose(constFile);
+    return false;
+  }
   //float coefficients[32][32];
   //float constants[32][32];
   for (int i = 0; i < 32; ++i) {
@@ -30,9 +38,6 @@ ECalMLClusters::ECalMLClusters(const char *s):
   }
   fclose(coeffFile);
   fclose(constFile);
-}
-
-Bool_t ECalMLClusters::InitHistos(){
 
   HistoSvc* hSvcVal =  HistoSvc::GetInstance();
   hSvcVal->makeFileDir(GetName());

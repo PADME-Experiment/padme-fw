@@ -21,12 +21,12 @@ SPA_BackgroundCuts::SPA_BackgroundCuts(const char *s, int valid, int verb)
 
 SPA_BackgroundCuts::SPA_BackgroundCuts(const char *s) : PadmeVAnalyser(s)
 {
-  filecoord = "gamma_gamma_coord_" + std::to_string(getpid()) + ".txt";
-  fcoordout.open(filecoord);
 }
 
 Bool_t SPA_BackgroundCuts::InitHistos()
 {
+  filecoord = "gamma_gamma_coord_" + std::to_string(getpid()) + ".txt";
+  fcoordout.open(filecoord);
 
   HistoSvc *hSvcVal = HistoSvc::GetInstance();
   hSvcVal->makeFileDir(GetName());

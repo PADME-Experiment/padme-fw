@@ -61,6 +61,19 @@ public:
   G4double GetMicroBunchTimeDelay() { return fMicroBunchTimeDelay; }
   void SetMicroBunchTimeDelay(G4double t) { fMicroBunchTimeDelay = t; }
 
+  void BunchTimeEnableHisto()  { fBunchTimeFromHisto = true;  }
+  void BunchTimeDisableHisto() { fBunchTimeFromHisto = false; }
+  G4bool BunchTimeFromHisto()  { return fBunchTimeFromHisto;  }
+
+  G4String GetBunchTimeHistoFilename()           { return fBunchTimeHistoFilename; }
+  void     SetBunchTimeHistoFilename(G4String f) { fBunchTimeHistoFilename = f; }
+
+  G4String GetBunchTimeHistoName()           { return fBunchTimeHistoName; }
+  void     SetBunchTimeHistoName(G4String n) { fBunchTimeHistoName = n; }
+
+  G4double GetBunchTimeHistoShift()           { return fBunchTimeHistoShift; }
+  void     SetBunchTimeHistoShift(G4double t) { fBunchTimeHistoShift = t; }
+
   G4double GetBeamCenterPosX() { return fBeamCenterPosX; }
   void SetBeamCenterPosX(G4double x) { fBeamCenterPosX = x; }
 
@@ -191,6 +204,11 @@ private:
   G4double fBunchTimeLength;
   G4double fMicroBunchTimeLength;
   G4double fMicroBunchTimeDelay;
+
+  G4bool   fBunchTimeFromHisto;
+  G4String fBunchTimeHistoFilename;
+  G4String fBunchTimeHistoName;
+  G4double fBunchTimeHistoShift;
 
   // Position and spread of beam at Target front face
   G4double fBeamCenterPosX;

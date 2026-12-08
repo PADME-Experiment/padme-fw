@@ -40,6 +40,7 @@ BeamGenerator::BeamGenerator(DetectorConstruction* myDC)
 
   // Histogram of positrons per bunch is read at the first bunch that needs it
   fNPosHistoLoaded = false;
+  fBTimeHistoLoaded = false;
 
   // Initialize calibration run to some sensible values
   //fCalibrationRun  = false;
@@ -224,7 +225,9 @@ void BeamGenerator::GeneratePrimaryPositron()
 
   // Assign a time using bunch time structure (if required)
   G4double parTime = 0.;
-  if ( bpar->BeamApplyBunchStructure() ) {
+  if ( bpar->BunchTimeFromHisto() ) {
+    parTime = SampleBunchTime()+bpar->GetBunchTimeHistoShift();
+  } else if ( bpar->BeamApplyBunchStructure() ) {
     G4double bunchLen = bpar->GetBunchTimeLength();
     G4double ubunchLen = bpar->GetMicroBunchTimeLength();
     G4double ubunchDly = bpar->GetMicroBunchTimeDelay();
@@ -1047,3 +1050,86 @@ G4int BeamGenerator::SampleNPositrons()
 
 }
 
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+void BeamGenerator::LoadBunchTimeHisto()
+{
+
+  BeamParameters* bpar = BeamParameters::GetInstance();
+  G4String fileName  = bpar->GetBunchTimeHistoFilename();
+  G4String histoName = bpar->GetBunchTimeHistoName();
+
+  if (fileName == "" || histoName == "") {
+    G4cerr << "BeamGenerator - ERROR - /beam/bunch_time_from_histo is true but /beam/bunch_time_histo_file or /beam/bunch_time_histo_name is not set" << G4endl;
+    exit(1);
+  }
+
+  TDirectory* savedDir = gDirectory;
+
+  TFile* f = TFile::Open(fileName.data(),"READ");
+  if (!f || f->IsZombie()) {
+    G4cerr << "BeamGenerator - ERROR - cannot open file " << fileName << G4endl;
+    exit(1);
+  }
+  TH1* h = dynamic_cast<TH1*>(f->Get(histoName.data()));
+  if (!h) {
+    G4cerr << "BeamGenerator - ERROR - no TH1 named " << histoName << " in " << fileName << G4endl;
+    f->Close();
+    exit(1);
+  }
+
+  fBTimeLowEdge.clear();
+  fBTimeWidth.clear();
+  fBTimeCDF.clear();
+  G4double sum = 0.;
+  G4double sumT = 0.;
+  G4double sumT2 = 0.;
+  for (G4int ib = 1; ib <= h->GetNbinsX(); ib++) {
+    G4double c = h->GetBinContent(ib);
+    if (c <= 0.) continue;
+    G4double lo = h->GetXaxis()->GetBinLowEdge(ib);
+    G4double w  = h->GetXaxis()->GetBinWidth(ib);
+    G4double tc = lo+0.5*w;
+    sum   += c;
+    sumT  += c*tc;
+    sumT2 += c*tc*tc;
+    fBTimeLowEdge.push_back(lo);
+    fBTimeWidth.push_back(w);
+    fBTimeCDF.push_back(sum);
+  }
+  f->Close();
+  delete f;
+  if (savedDir) savedDir->cd();
+
+  if (sum <= 0.) {
+    G4cerr << "BeamGenerator - ERROR - histogram " << histoName << " in " << fileName << " is empty" << G4endl;
+    exit(1);
+  }
+  for (size_t i = 0; i < fBTimeCDF.size(); i++) fBTimeCDF[i] /= sum;
+  fBTimeCDF.back() = 1.;
+
+  G4double mean = sumT/sum;
+  G4double rms  = std::sqrt(std::max(0.,sumT2/sum-mean*mean));
+  G4cout << "BeamGenerator - Positron times drawn from " << fileName << ":" << histoName
+	 << ", shifted by " << bpar->GetBunchTimeHistoShift()/ns << " ns" << G4endl;
+  G4cout << "BeamGenerator - " << sum << " entries in " << fBTimeCDF.size() << " bins, range "
+	 << fBTimeLowEdge.front() << " to " << fBTimeLowEdge.back()+fBTimeWidth.back()
+	 << ", mean " << mean << " rms " << rms << " (histogram units, taken as ns)" << G4endl;
+
+  fBTimeHistoLoaded = true;
+
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+
+G4double BeamGenerator::SampleBunchTime()
+{
+
+  if (!fBTimeHistoLoaded) LoadBunchTimeHisto();
+
+  G4double u = G4UniformRand();
+  size_t i = std::upper_bound(fBTimeCDF.begin(),fBTimeCDF.end(),u)-fBTimeCDF.begin();
+  if (i >= fBTimeCDF.size()) i = fBTimeCDF.size()-1;
+  return (fBTimeLowEdge[i]+G4UniformRand()*fBTimeWidth[i])*ns;
+
+}

@@ -86,6 +86,31 @@ BeamMessenger::BeamMessenger(BeamGenerator* bgen)
   fSetMicroBunchTimeDelayCmd->SetRange("MTD > 0. && MTD <= 1.");
   fSetMicroBunchTimeDelayCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  fEnableBunchTimeFromHistoCmd = new G4UIcmdWithABool("/beam/bunch_time_from_histo",this);
+  fEnableBunchTimeFromHistoCmd->SetGuidance("Enable (true) or disable (false) drawing the time of each positron from a histogram.");
+  fEnableBunchTimeFromHistoCmd->SetGuidance("When enabled, /beam/bunch_structure_on, /beam/bunch_time_length and the micro-bunch settings are ignored.");
+  fEnableBunchTimeFromHistoCmd->SetParameterName("TH",true);
+  fEnableBunchTimeFromHistoCmd->SetDefaultValue(true);
+  fEnableBunchTimeFromHistoCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetBunchTimeHistoFilenameCmd = new G4UIcmdWithAString("/beam/bunch_time_histo_file",this);
+  fSetBunchTimeHistoFilenameCmd->SetGuidance("Set name of the ROOT file with the bunch time profile histogram.");
+  fSetBunchTimeHistoFilenameCmd->SetParameterName("THF",false);
+  fSetBunchTimeHistoFilenameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetBunchTimeHistoNameCmd = new G4UIcmdWithAString("/beam/bunch_time_histo_name",this);
+  fSetBunchTimeHistoNameCmd->SetGuidance("Set name of the bunch time profile histogram (TH1, x axis in ns), including its directory in the file.");
+  fSetBunchTimeHistoNameCmd->SetGuidance("Example: run30369/BunchProfile");
+  fSetBunchTimeHistoNameCmd->SetParameterName("THN",false);
+  fSetBunchTimeHistoNameCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fSetBunchTimeHistoShiftCmd = new G4UIcmdWithADoubleAndUnit("/beam/bunch_time_histo_shift",this);
+  fSetBunchTimeHistoShiftCmd->SetGuidance("Set time added to every time drawn from the bunch time profile histogram.");
+  fSetBunchTimeHistoShiftCmd->SetParameterName("THS",false);
+  fSetBunchTimeHistoShiftCmd->SetDefaultUnit("ns");
+  fSetBunchTimeHistoShiftCmd->SetRange("THS >= -1000. && THS <= 1000.");
+  fSetBunchTimeHistoShiftCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
   fSetBeamCenterPosXCmd = new G4UIcmdWithADoubleAndUnit("/beam/position_x",this);
   fSetBeamCenterPosXCmd->SetGuidance("Set center of beam X coordinate at t=0.");
   fSetBeamCenterPosXCmd->SetParameterName("X",false);
@@ -336,6 +361,10 @@ BeamMessenger::~BeamMessenger()
   delete fSetBunchTimeLengthCmd;
   delete fSetMicroBunchTimeLengthCmd;
   delete fSetMicroBunchTimeDelayCmd;
+  delete fEnableBunchTimeFromHistoCmd;
+  delete fSetBunchTimeHistoFilenameCmd;
+  delete fSetBunchTimeHistoNameCmd;
+  delete fSetBunchTimeHistoShiftCmd;
 
   delete fSetBeamCenterPosXCmd;
   delete fSetBeamCenterPosYCmd;
@@ -428,6 +457,23 @@ void BeamMessenger::SetNewValue(G4UIcommand* cmd, G4String par)
 
   else if ( cmd == fSetMicroBunchTimeDelayCmd )
     fBeamParameters->SetMicroBunchTimeDelay(fSetMicroBunchTimeDelayCmd->GetNewDoubleValue(par));
+
+  else if ( cmd == fEnableBunchTimeFromHistoCmd ) {
+    if (fEnableBunchTimeFromHistoCmd->GetNewBoolValue(par)) {
+      fBeamParameters->BunchTimeEnableHisto();
+    } else {
+      fBeamParameters->BunchTimeDisableHisto();
+    }
+  }
+
+  else if ( cmd == fSetBunchTimeHistoFilenameCmd )
+    fBeamParameters->SetBunchTimeHistoFilename(par);
+
+  else if ( cmd == fSetBunchTimeHistoNameCmd )
+    fBeamParameters->SetBunchTimeHistoName(par);
+
+  else if ( cmd == fSetBunchTimeHistoShiftCmd )
+    fBeamParameters->SetBunchTimeHistoShift(fSetBunchTimeHistoShiftCmd->GetNewDoubleValue(par));
 
   else if ( cmd == fSetBeamCenterPosXCmd )
     fBeamParameters->SetBeamCenterPosX(fSetBeamCenterPosXCmd->GetNewDoubleValue(par));
@@ -591,6 +637,18 @@ G4String BeamMessenger::GetCurrentValue(G4UIcommand* cmd)
 
   else if ( cmd == fSetMicroBunchTimeDelayCmd )
     cv = fSetMicroBunchTimeDelayCmd->ConvertToString(fBeamParameters->GetMicroBunchTimeDelay(),"ns");
+
+  else if ( cmd == fEnableBunchTimeFromHistoCmd )
+    cv = fEnableBunchTimeFromHistoCmd->ConvertToString(fBeamParameters->BunchTimeFromHisto());
+
+  else if ( cmd == fSetBunchTimeHistoFilenameCmd )
+    cv = fBeamParameters->GetBunchTimeHistoFilename();
+
+  else if ( cmd == fSetBunchTimeHistoNameCmd )
+    cv = fBeamParameters->GetBunchTimeHistoName();
+
+  else if ( cmd == fSetBunchTimeHistoShiftCmd )
+    cv = fSetBunchTimeHistoShiftCmd->ConvertToString(fBeamParameters->GetBunchTimeHistoShift(),"ns");
 
   else if ( cmd == fSetBeamCenterPosXCmd )
     cv = fSetBeamCenterPosXCmd->ConvertToString(fBeamParameters->GetBeamCenterPosX(),"mm");

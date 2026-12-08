@@ -61,6 +61,9 @@ private:
   void  LoadNPositronsHisto();
   G4int SampleNPositrons();
 
+  void     LoadBunchTimeHisto();
+  G4double SampleBunchTime();
+
   G4double GetGammaAngle(G4ThreeVector ,G4ThreeVector );
 
   G4double CS(G4double,G4double,G4double,G4double);
@@ -81,6 +84,11 @@ private:
   std::vector<G4double> fNPosLowEdge; // lower edge of each used bin
   std::vector<G4double> fNPosWidth;   // width of each used bin
   std::vector<G4double> fNPosCDF;     // cumulative fraction up to and including each used bin
+
+  G4bool                fBTimeHistoLoaded;
+  std::vector<G4double> fBTimeLowEdge;
+  std::vector<G4double> fBTimeWidth;
+  std::vector<G4double> fBTimeCDF;
 
 
 };

@@ -52,6 +52,11 @@ private:
   G4UIcmdWithADoubleAndUnit* fSetMicroBunchTimeLengthCmd;
   G4UIcmdWithADoubleAndUnit* fSetMicroBunchTimeDelayCmd;
 
+  G4UIcmdWithABool*          fEnableBunchTimeFromHistoCmd;
+  G4UIcmdWithAString*        fSetBunchTimeHistoFilenameCmd;
+  G4UIcmdWithAString*        fSetBunchTimeHistoNameCmd;
+  G4UIcmdWithADoubleAndUnit* fSetBunchTimeHistoShiftCmd;
+
   G4UIcmdWithADoubleAndUnit* fSetBeamCenterPosXCmd;
   G4UIcmdWithADoubleAndUnit* fSetBeamCenterPosYCmd;
   G4UIcmdWithADoubleAndUnit* fSetBeamCenterPosZCmd; // M. Raggi 15/03/2019

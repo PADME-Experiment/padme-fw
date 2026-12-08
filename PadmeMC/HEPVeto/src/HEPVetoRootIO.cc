@@ -13,6 +13,7 @@
 #include "G4UnitsTable.hh"
 
 #include "RootIOManager.hh"
+#include "DatacardManager.hh"
 #include "HEPVetoGeometry.hh"
 #include "HEPVetoHit.hh"
 #include "HEPVetoDigi.hh"
@@ -161,7 +162,8 @@ void HEPVetoRootIO::SaveEvent(const G4Event* eventG4)
 	      THEPVetoMCDigi* digi = (THEPVetoMCDigi*)fEvent->AddDigi();
 	      digi->SetChannelId((*hepVetoDC)[i]->GetChannelId()); 
 	      digi->SetEnergy((*hepVetoDC)[i]->GetEnergy());
-	      digi->SetTime((*hepVetoDC)[i]->GetTime());
+	      //digi->SetTime((*hepVetoDC)[i]->GetTime());
+	      digi->SetTime(DatacardManager::GetInstance()->DigiTime("HEPVeto",(*hepVetoDC)[i]->GetTime(),(*hepVetoDC)[i]->GetEnergy()));
 	      e_tot += (*hepVetoDC)[i]->GetEnergy();
 	    }
 	    if (fVerbose>=2)

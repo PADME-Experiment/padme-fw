@@ -13,6 +13,7 @@
 #include "G4UnitsTable.hh"
 
 #include "RootIOManager.hh"
+#include "DatacardManager.hh"
 #include "EVetoGeometry.hh"
 #include "EVetoHit.hh"
 #include "EVetoDigi.hh"
@@ -161,7 +162,8 @@ void EVetoRootIO::SaveEvent(const G4Event* eventG4)
 	      TEVetoMCDigi* digi = (TEVetoMCDigi*)fEvent->AddDigi();
 	      digi->SetChannelId((*eVetoDC)[i]->GetChannelId()); 
 	      digi->SetEnergy((*eVetoDC)[i]->GetEnergy());
-	      digi->SetTime((*eVetoDC)[i]->GetTime());
+	      //digi->SetTime((*eVetoDC)[i]->GetTime());
+	      digi->SetTime(DatacardManager::GetInstance()->DigiTime("EVeto",(*eVetoDC)[i]->GetTime(),(*eVetoDC)[i]->GetEnergy()));
 	      e_tot += (*eVetoDC)[i]->GetEnergy();
 	    }
 	    if (fVerbose>=2)

@@ -7,6 +7,11 @@
 #include "G4UIcmdWithAnInteger.hh"
 #include "G4UIcmdWithABool.hh"
 #include "G4UIcmdWithADoubleAndUnit.hh"
+#include "G4UIcommand.hh"
+#include "G4UIparameter.hh"
+#include "G4SystemOfUnits.hh"
+
+#include <sstream>
 
 #include "RootIOManager.hh"
 #include "SteppingAction.hh"
@@ -173,6 +178,43 @@ DatacardMessenger::DatacardMessenger(DatacardManager* datacardMng):fDatacardMana
   fML3DFormatCmd->SetCandidates("sparse dense");
   fML3DFormatCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  fDigiDir = new G4UIdirectory("/digi/");
+  fDigiDir->SetGuidance("Detector response applied to the digis written to the output file.");
+
+  fDigiTimeSmearingCmd = new G4UIcommand("/digi/TimeSmearing",this);
+  fDigiTimeSmearingCmd->SetGuidance("Gaussian smearing of the digi times of one detector.");
+  fDigiTimeSmearingCmd->SetGuidance("sigma^2 = Sigma^2 + Stochastic^2/(E/MeV), Sigma in ns, Stochastic in ns*sqrt(MeV).");
+  G4UIparameter* sDet = new G4UIparameter("Det",'s',false);
+  sDet->SetParameterCandidates("SAC PVeto EVeto HEPVeto ECal");
+  fDigiTimeSmearingCmd->SetParameter(sDet);
+  G4UIparameter* sSigma = new G4UIparameter("Sigma",'d',false);
+  sSigma->SetParameterRange("Sigma >= 0.");
+  fDigiTimeSmearingCmd->SetParameter(sSigma);
+  G4UIparameter* sStoch = new G4UIparameter("Stochastic",'d',true);
+  sStoch->SetDefaultValue(0.);
+  sStoch->SetParameterRange("Stochastic >= 0.");
+  fDigiTimeSmearingCmd->SetParameter(sStoch);
+  fDigiTimeSmearingCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fDigiTimeOffsetCmd = new G4UIcommand("/digi/TimeOffset",this);
+  fDigiTimeOffsetCmd->SetGuidance("Time in ns added to every digi time of one detector.");
+  G4UIparameter* oDet = new G4UIparameter("Det",'s',false);
+  oDet->SetParameterCandidates("SAC PVeto EVeto HEPVeto ECal");
+  fDigiTimeOffsetCmd->SetParameter(oDet);
+  G4UIparameter* oOffset = new G4UIparameter("Offset",'d',false);
+  fDigiTimeOffsetCmd->SetParameter(oOffset);
+  fDigiTimeOffsetCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fDigiTimeFromFileCmd = new G4UIcommand("/digi/TimeFromFile",this);
+  fDigiTimeFromFileCmd->SetGuidance("Read the digi time smearing and offset of every detector from a BeamTiming output file.");
+  fDigiTimeFromFileCmd->SetGuidance("Uses the histograms DigiTimeSmearing and DigiTimeOffset in the given folder (e.g. run1).");
+  fDigiTimeFromFileCmd->SetGuidance("Later /digi/TimeSmearing or /digi/TimeOffset commands override single detectors.");
+  G4UIparameter* fFile = new G4UIparameter("File",'s',false);
+  fDigiTimeFromFileCmd->SetParameter(fFile);
+  G4UIparameter* fFolder = new G4UIparameter("Folder",'s',false);
+  fDigiTimeFromFileCmd->SetParameter(fFolder);
+  fDigiTimeFromFileCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
 }
 
 DatacardMessenger::~DatacardMessenger() {
@@ -212,6 +254,10 @@ DatacardMessenger::~DatacardMessenger() {
   delete fML3DLabelsFileNameCmd;
   delete fML3DFormatCmd;
   delete fMLDir;
+  delete fDigiTimeSmearingCmd;
+  delete fDigiTimeOffsetCmd;
+  delete fDigiTimeFromFileCmd;
+  delete fDigiDir;
 }
 
 void DatacardMessenger::SetNewValue(G4UIcommand* command, G4String newValue) {
@@ -328,5 +374,28 @@ void DatacardMessenger::SetNewValue(G4UIcommand* command, G4String newValue) {
   if (command == fML2DLabelsFileNameCmd) mlRunAct->SetML2DLabelsFileName(newValue);
   if (command == fML3DLabelsFileNameCmd) mlRunAct->SetML3DLabelsFileName(newValue);
   if (command == fML3DFormatCmd)       mlRunAct->SetML3DFormat(newValue);
+
+  if (command == fDigiTimeSmearingCmd) {
+    std::istringstream is(newValue);
+    G4String det;
+    G4double sigma = 0., stochastic = 0.;
+    is >> det >> sigma >> stochastic;
+    fDatacardManager->SetDigiTimeSmearing(det,sigma*ns,stochastic*ns);
+  }
+
+  if (command == fDigiTimeOffsetCmd) {
+    std::istringstream is(newValue);
+    G4String det;
+    G4double offset = 0.;
+    is >> det >> offset;
+    fDatacardManager->SetDigiTimeOffset(det,offset*ns);
+  }
+
+  if (command == fDigiTimeFromFileCmd) {
+    std::istringstream is(newValue);
+    G4String file, folder;
+    is >> file >> folder;
+    fDatacardManager->LoadDigiTimeFromFile(file,folder);
+  }
 
 }

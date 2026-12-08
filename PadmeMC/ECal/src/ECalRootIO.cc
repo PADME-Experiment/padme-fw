@@ -15,6 +15,7 @@
 #include "G4UnitsTable.hh"
 
 #include "RootIOManager.hh"
+#include "DatacardManager.hh"
 #include "ECalGeometry.hh"
 #include "ECalHit.hh"
 #include "ECalDigi.hh"
@@ -161,7 +162,8 @@ void ECalRootIO::SaveEvent(const G4Event* eventG4)
 	      TECalMCDigi* digi = (TECalMCDigi*)fEvent->AddDigi();
 	      digi->SetChannelId((*eCalDC)[i]->GetChannelId()); 
 	      digi->SetEnergy((*eCalDC)[i]->GetEnergy());
-	      digi->SetTime((*eCalDC)[i]->GetTime());
+	      //digi->SetTime((*eCalDC)[i]->GetTime());
+	      digi->SetTime(DatacardManager::GetInstance()->DigiTime("ECal",(*eCalDC)[i]->GetTime(),(*eCalDC)[i]->GetEnergy()));
 	      digi->SetSignal((*eCalDC)[i]->GetSignal());
 	      e_tot += (*eCalDC)[i]->GetEnergy();
 	    }

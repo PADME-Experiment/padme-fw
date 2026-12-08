@@ -13,6 +13,7 @@
 #include "G4UnitsTable.hh"
 
 #include "RootIOManager.hh"
+#include "DatacardManager.hh"
 #include "PVetoGeometry.hh"
 #include "PVetoHit.hh"
 #include "PVetoDigi.hh"
@@ -160,7 +161,8 @@ void PVetoRootIO::SaveEvent(const G4Event* eventG4)
 	      TPVetoMCDigi* digi = (TPVetoMCDigi*)fEvent->AddDigi();
 	      digi->SetChannelId((*pVetoDC)[i]->GetChannelId()); 
 	      digi->SetEnergy((*pVetoDC)[i]->GetEnergy());
-	      digi->SetTime((*pVetoDC)[i]->GetTime());
+	      //digi->SetTime((*pVetoDC)[i]->GetTime());
+	      digi->SetTime(DatacardManager::GetInstance()->DigiTime("PVeto",(*pVetoDC)[i]->GetTime(),(*pVetoDC)[i]->GetEnergy()));
 	      e_tot += (*pVetoDC)[i]->GetEnergy();
 	    }
 	    if (fVerbose>=2)

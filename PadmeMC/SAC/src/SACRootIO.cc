@@ -15,6 +15,7 @@
 #include "G4UnitsTable.hh"
 
 #include "RootIOManager.hh"
+#include "DatacardManager.hh"
 #include "SACGeometry.hh"
 #include "SACHit.hh"
 #include "SACDigi.hh"
@@ -174,7 +175,8 @@ void SACRootIO::SaveEvent(const G4Event* eventG4)
 	      TSACMCDigi* digi = (TSACMCDigi*)fEvent->AddDigi();
 	      digi->SetChannelId((*sacDC)[i]->GetChannelId()); 
 	      digi->SetEnergy((*sacDC)[i]->GetEnergy());
-	      digi->SetTime((*sacDC)[i]->GetTime());
+	      //digi->SetTime((*sacDC)[i]->GetTime());
+	      digi->SetTime(DatacardManager::GetInstance()->DigiTime("SAC",(*sacDC)[i]->GetTime(),(*sacDC)[i]->GetEnergy()));
 	      digi->SetTHistoStart((*sacDC)[i]->GetQHistoStart());
 	      digi->SetTHistoStep((*sacDC)[i]->GetQHistoStep());
 	      for(G4int j=0; j<digi->GetTHistoNBins(); j++) digi->SetTHistoBin(j,(*sacDC)[i]->GetQHistoBin(j));

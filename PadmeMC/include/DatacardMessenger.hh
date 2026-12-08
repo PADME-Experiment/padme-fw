@@ -10,6 +10,7 @@ class G4UIcmdWithAString;
 class G4UIcmdWithAnInteger;
 class G4UIcmdWithABool;
 class G4UIcmdWithADoubleAndUnit;
+class G4UIcommand;
 
 class DatacardMessenger: public G4UImessenger
 {
@@ -63,6 +64,11 @@ private:
   G4UIcmdWithAString* fML2DLabelsFileNameCmd;
   G4UIcmdWithAString* fML3DLabelsFileNameCmd;
   G4UIcmdWithAString* fML3DFormatCmd;
+
+  G4UIdirectory* fDigiDir;
+  G4UIcommand*   fDigiTimeSmearingCmd;
+  G4UIcommand*   fDigiTimeOffsetCmd;
+  G4UIcommand*   fDigiTimeFromFileCmd;
 
 };
 #endif // DatacardMessenger_h

@@ -12,6 +12,7 @@ class TFile;
 class TDirectory;
 class TH1D;
 class TH2F;
+class TProfile;
 class TTree;
 class TRecoVClusCollection;
 class TRecoVObject;
@@ -29,6 +30,7 @@ namespace bt {
     double e;
     double x;
     double y;
+    int    nHits;
   };
 
   struct GGEntry {
@@ -60,6 +62,16 @@ namespace bt {
     TH1D* hitFirst[kNDet] = {};
     TH1D* hitLast[kNDet] = {};
     TH1D* nClus[kNDet] = {};
+    TH1D* eClus[kNDet] = {};
+    TH1D* nHitsClus[kNDet] = {};
+    TProfile* nClusVsNPoT[kNDet] = {};
+    TH1D* hitDt[kNDet] = {};
+    TH2F* hitDtVsCh[kNDet] = {};
+    TH2F* sacHitEVsCh = nullptr;
+    TH2F* sacXY = nullptr;
+    TH1D* sacECentre = nullptr;
+    TH1D* sacERing = nullptr;
+    TH1D* sacEOuter = nullptr;
     TH1D* dtGG = nullptr;
     TH2F* dtGGvsEsum = nullptr;
     TH2F* dtECalPV = nullptr;
@@ -95,8 +107,9 @@ private:
   TRecoVClusCollection* Clusters(int det) const;
   TRecoVObject* RecoEvent(int det) const;
   void CollectClusters(std::vector<bt::Cluster> (&cl)[bt::kNDet]) const;
-  void FillProfiles(bt::RunHists& h, const std::vector<bt::Cluster> (&cl)[bt::kNDet], long long event);
+  void FillProfiles(bt::RunHists& h, const std::vector<bt::Cluster> (&cl)[bt::kNDet], long long event, double nPOT);
   void FillHitWindows(bt::RunHists& h) const;
+  void FillHitGaps(bt::RunHists& h) const;
   void FillPairs(bt::RunHists& h, const std::vector<bt::Cluster> (&cl)[bt::kNDet]) const;
   void FillGG(bt::RunHists& h, const std::vector<bt::Cluster> (&cl)[bt::kNDet], long long event, double nPOT);
   bool ReadGoodChunkCsv(const std::string& file, int run, bt::RunHists& h) const;
@@ -124,6 +137,7 @@ private:
   double fEBeam;
   int    fProfileDet;
   std::set<int> fSACInner;
+  int    fSACCentre;
 
   TFile* fOut;
   std::map<int, bt::RunHists> fRuns;

@@ -11,6 +11,7 @@
 #include "TDirectory.h"
 #include "TH1D.h"
 #include "TH2F.h"
+#include "TProfile.h"
 #include "TTree.h"
 #include "TVector3.h"
 #include "TMath.h"
@@ -227,6 +228,7 @@ void BeamTiming::ReadConfig()
   std::stringstream ss(EnvS("BT_SAC_INNER", "11,12,13,21,22,23,31,32,33"));
   std::string tok;
   while (std::getline(ss, tok, ',')) if (!tok.empty()) fSACInner.insert(std::atoi(tok.c_str()));
+  fSACCentre = (int)EnvD("BT_SAC_CENTRE", 22.);
 }
 
 Bool_t BeamTiming::InitHistos()
@@ -259,7 +261,7 @@ Bool_t BeamTiming::InitHistos()
             << ", |dphi-pi| < " << fGGdPhi << ", " << fGGRmin << " < R < " << fGGRmax
             << " mm around (" << fAxisX << ", " << fAxisY << "), |dt| < " << fGGdtMax
             << " ns, window " << fGGWindow << " ns, max " << fGGMaxPairs << " pairs/event"
-            << "\nBeamTiming - BunchProfile from " << kDetName[fProfileDet]
+            << "\nBeamTiming - BunchProfile from " << kDetName[fProfileDet] << ", SAC centre crystal " << fSACCentre
             << "\nBeamTiming - MC timing match: "
             << (fTimingRef.empty() ? std::string("off") : "reference " + fTimingRef
                 + (fTimingPrev.empty() ? std::string(", MC without previous settings") : ", previous settings " + fTimingPrev))
@@ -307,7 +309,25 @@ RunHists& BeamTiming::Book(int run)
                              1500, -500., 1000.);
     h.nClus[d]    = new TH1D((n + "_NClus").c_str(), (n + " clusters per event (all energies);clusters;events").c_str(),
                              200, 0., 200.);
+    const bool veto = (d == kPVeto || d == kEVeto || d == kHEPVeto);
+    h.eClus[d] = new TH1D((n + "_ClusE").c_str(), (n + " cluster energy (all clusters);E [MeV];clusters").c_str(),
+                          veto ? 400 : 600, 0., veto ? 20. : 600.);
+    h.nHitsClus[d] = new TH1D((n + "_ClusNHits").c_str(), (n + " hits per cluster;hits;clusters").c_str(), 50, 0., 50.);
+    h.nClusVsNPoT[d] = new TProfile((n + "_NClus_vs_NPoT").c_str(),
+                                    (n + " clusters above threshold per event vs N_{POT};N_{POT};clusters / event").c_str(),
+                                    50, 0., 50000.);
+    h.hitDt[d] = new TH1D((n + "_HitDtSameCh").c_str(),
+                          (n + " time between consecutive hits in the same channel;#Deltat [ns];pairs / 0.1 ns").c_str(), 500, 0., 50.);
+    if (nch > 0)
+      h.hitDtVsCh[d] = new TH2F((n + "_HitDtSameCh_vs_Ch").c_str(),
+                                (n + " time between consecutive hits in the same channel;channel;#Deltat [ns]").c_str(),
+                                nch, 0., nch, 250, 0., 25.);
   }
+  h.sacHitEVsCh = new TH2F("SAC_HitE_vs_Ch", "SAC hit energy vs channel;channel;E [MeV]", 45, 0., 45., 300, 0., 300.);
+  h.sacXY = new TH2F("SAC_ClusXY", "SAC cluster position, E above threshold;x [mm];y [mm]", 180, -90., 90., 180, -90., 90.);
+  h.sacECentre = new TH1D("SAC_ClusE_centre", "SAC cluster energy, centre crystal (BT_SAC_CENTRE);E [MeV];clusters", 600, 0., 600.);
+  h.sacERing   = new TH1D("SAC_ClusE_ring", "SAC cluster energy, inner crystals except the centre;E [MeV];clusters", 600, 0., 600.);
+  h.sacEOuter  = new TH1D("SAC_ClusE_outer", "SAC cluster energy, outer crystals;E [MeV];clusters", 600, 0., 600.);
   h.tSACinner = new TH1D("SAC_ClusTime_inner", "SAC cluster time, inner crystals;t [ns];clusters / 0.5 ns", 1200, -200., 400.);
   h.tSACouter = new TH1D("SAC_ClusTime_outer", "SAC cluster time, outer crystals;t [ns];clusters / 0.5 ns", 1200, -200., 400.);
 
@@ -443,22 +463,57 @@ void BeamTiming::CollectClusters(std::vector<Cluster> (&cl)[kNDet]) const
       TRecoVCluster* c = coll->Element(i);
       if (!c) continue;
       const TVector3 p = c->GetPosition();
-      cl[d].push_back({d, c->GetChannelId(), c->GetTime() - fT0[d], c->GetEnergy(), p.X(), p.Y()});
+      cl[d].push_back({d, c->GetChannelId(), c->GetTime() - fT0[d], c->GetEnergy(), p.X(), p.Y(), c->GetNHitsInClus()});
     }
   }
 }
 
-void BeamTiming::FillProfiles(RunHists& h, const std::vector<Cluster> (&cl)[kNDet], long long event)
+void BeamTiming::FillProfiles(RunHists& h, const std::vector<Cluster> (&cl)[kNDet], long long event, double nPOT)
 {
   const double chunk = (double)(event / h.chunkSize) + 0.5;
   for (int d = 0; d < kNDet; ++d) {
     h.nClus[d]->Fill(cl[d].size());
+    int nAbove = 0;
     for (const Cluster& c : cl[d]) {
+      h.eClus[d]->Fill(c.e);
+      h.nHitsClus[d]->Fill(c.nHits);
+      if (d == kSAC) {
+        TH1D* he = (c.ch == fSACCentre) ? h.sacECentre : (fSACInner.count(c.ch) ? h.sacERing : h.sacEOuter);
+        he->Fill(c.e);
+      }
       if (c.e < fEmin[d]) continue;
+      ++nAbove;
+      if (d == kSAC) h.sacXY->Fill(c.x, c.y);
       h.tClus[d]->Fill(c.t);
       h.tVsChunk[d]->Fill(c.t, chunk);
       if (h.tVsCh[d]) h.tVsCh[d]->Fill(c.ch + 0.5, c.t);
       if (d == kSAC) (fSACInner.count(c.ch) ? h.tSACinner : h.tSACouter)->Fill(c.t);
+    }
+    if (std::isfinite(nPOT)) h.nClusVsNPoT[d]->Fill(nPOT, nAbove);
+  }
+}
+
+void BeamTiming::FillHitGaps(RunHists& h) const
+{
+  std::vector<std::pair<int, double>> v;
+  for (int d = 0; d < kNDet; ++d) {
+    TRecoVObject* r = RecoEvent(d);
+    if (!r) continue;
+    const int n = r->GetNHits();
+    v.clear();
+    v.reserve(n);
+    for (int i = 0; i < n; ++i) {
+      TRecoVHit* hit = r->Hit(i);
+      if (!hit) continue;
+      v.push_back({hit->GetChannelId(), hit->GetTime()});
+      if (d == kSAC) h.sacHitEVsCh->Fill(hit->GetChannelId() + 0.5, hit->GetEnergy());
+    }
+    std::sort(v.begin(), v.end());
+    for (size_t i = 1; i < v.size(); ++i) {
+      if (v[i].first != v[i - 1].first) continue;
+      const double dt = v[i].second - v[i - 1].second;
+      h.hitDt[d]->Fill(dt);
+      if (h.hitDtVsCh[d]) h.hitDtVsCh[d]->Fill(v[i].first + 0.5, dt);
     }
   }
 }
@@ -609,8 +664,9 @@ Bool_t BeamTiming::Process()
 
   std::vector<Cluster> cl[kNDet];
   CollectClusters(cl);
-  FillProfiles(h, cl, event);
+  FillProfiles(h, cl, event, nPOT);
   FillHitWindows(h);
+  FillHitGaps(h);
   FillPairs(h, cl);
   FillGG(h, cl, event, nPOT);
   h.counters->Fill(4.5);

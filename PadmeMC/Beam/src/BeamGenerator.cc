@@ -135,7 +135,7 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
   if (bpar->NPositronsPerBunchApplySpread()) {
     nTotPositrons = G4Poisson(nTotPositrons);
   }
-
+  fMCTruthMgr->SetEventWeight(nTotPositrons);
   G4int nUbosonDecays = bpar->GetNUbosonDecaysPerBunch();
   G4int nThreePhotonDecays = bpar->GetNThreePhotonDecaysPerBunch();
   G4int nTwoPhotonDecays = bpar->GetNTwoPhotonDecaysPerBunch();

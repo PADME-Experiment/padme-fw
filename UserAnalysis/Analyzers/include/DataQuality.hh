@@ -54,6 +54,7 @@ private:
   Int_t fVerbose;
   Double_t freject_above= 1.1;//0.8;
   Double_t freject_below= 0.95;//0.4;
+  Int_t fCellMap[4000]={-1};
 
   PadmeAnalysisEvent* fEvent;
   utl::ConfigParser* fCfgParser;

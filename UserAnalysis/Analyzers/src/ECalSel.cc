@@ -274,26 +274,26 @@ Bool_t ECalSel::Process()
         }
   }
   Bool_t isMC = fEvent->RecoEvent->GetEventStatusBit(TRECOEVENT_STATUSBIT_SIMULATED);
-  if(!isMC){
-    double hitsum =0;
-    for (int hit = 0; hit < fECal_hitEvent->GetNHits(); ++hit){
-          TRecoVHit *hiti =  fECal_hitEvent->Hit(hit);
-          hitsum+= hiti->GetEnergy();
-    }
-    
-    HitAvgEn+=hitsum;
-    NPoTAvg+=fNPoTAnalysis->GetNPoTLG();
-    QLGAvg+=fNPoTAnalysis->GetQLG();
-
-    if(NEvent%NAvg==0){  
-      //if you want to use HitAvgEn or NPoTAvg remember to divide by NAvg
-      fhSvcVal->FillHistoList("ECalSelTwoClu", "ECal_EHitovQLGEBeam",HitAvgEn/(QLGAvg*fGeneralInfo->GetBeamEnergy()), 1.); //NOT CORRECTED BY MAUROS
-      fhSvcVal->FillHistoList("ECalSelTwoClu", "ECal_EHitovPoT",HitAvgEn/NPoTAvg, 1.); //NOT CORRECTED BY MAUROS
-      HitAvgEn =0;     
-      NPoTAvg =0;
-      QLGAvg =0;
-    }
+ 
+  double hitsum =0;
+  for (int hit = 0; hit < fECal_hitEvent->GetNHits(); ++hit){
+        TRecoVHit *hiti =  fECal_hitEvent->Hit(hit);
+        hitsum+= hiti->GetEnergy();
   }
+  
+  HitAvgEn+=hitsum;
+  NPoTAvg+= isMC ?  3900: fNPoTAnalysis->GetNPoTLGCorr() ;
+  QLGAvg+=fNPoTAnalysis->GetQLG();
+
+  if(NEvent%NAvg==0){  
+    //if you want to use HitAvgEn or NPoTAvg remember to divide by NAvg
+    fhSvcVal->FillHistoList("ECalSelTwoClu", "ECal_EHitovQLGEBeam",HitAvgEn/(QLGAvg*fGeneralInfo->GetBeamEnergy()), 1.); //NOT CORRECTED BY MAUROS
+    fhSvcVal->FillHistoList("ECalSelTwoClu", "ECal_EHitovPoT",HitAvgEn/NPoTAvg, 1.); //NOT CORRECTED BY MAUROS
+    HitAvgEn =0;     
+    NPoTAvg =0;
+    QLGAvg =0;
+  }
+  
   if (isMC)
     NSignalBhabha();
 

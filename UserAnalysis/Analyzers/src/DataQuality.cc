@@ -50,11 +50,11 @@ Bool_t DataQuality::Init(PadmeAnalysisEvent* event,  Bool_t fHistoModeVal, TStri
   fNTimeBins = fSafety +((int)(fGeneralInfo->GetRunStopTime()-fGeneralInfo->GetRunStartTime()))/fTimeBin; //check carefully this ratio because there are two long long int subtracted
   fNTimeBinsCoarse =1+fSafety*fTimeBin/fTimeBinCoarse + ((int)(fGeneralInfo->GetRunStopTime()-fGeneralInfo->GetRunStartTime()))/fTimeBinCoarse; 
 
-  const int nObservables = 9;
-  TString obsNames[nObservables] = {"POT","ECalHitOverPOT","POTBunchLength","LGPed","POTTarg", "TargXCharge", "TargYCharge", "QLED_LG1", "QLED_LG2"};
-  double reject_below[nObservables] = {1500, 0.8, 150, 3600, 0., 0., -4000., 0., 0.}; //should be taken from db
-  double reject_above[nObservables] = {5000, 1.5, 300, 4086, 4000.,  4000., 4000., 4000., 4000.}; ////should be taken from db
-  UInt_t triggerMaskAvail[nObservables] = {1, 1, 1, 1, 1,  1, 1, 4,4}; 
+  const int nObservables = 23;
+  TString obsNames[nObservables] = {"POT","ECalHitOverPOT","POTBunchLength","LGPed","POTTarg", "TargXCharge", "TargYCharge", "QLED_LG1", "QLED_LG2", "EHitOverPOT_HVSlot0", "EHitOverPOT_HVSlot1", "EHitOverPOT_HVSlot2", "EHitOverPOT_HVSlot3", "EHitOverPOT_HVSlot4", "EHitOverPOT_HVSlot5", "EHitOverPOT_HVSlot6", "EHitOverPOT_HVSlot7", "EHitOverPOT_HVSlot8", "EHitOverPOT_HVSlot9", "EHitOverPOT_HVSlot10", "EHitOverPOT_HVSlot11", "EHitOverPOT_HVSlot12", "EHitOverPOT_HVSlot13"};
+  double reject_below[nObservables] = {1500, 0.8, 150, 3600,   0.,    0.,   -4000., 0.,     0.,   0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004}; //should be taken from db
+  double reject_above[nObservables] = {5000, 1.5, 300, 4096, 10000.,  4000., 4000., 4000., 4000., 1.5,    1.5,    1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5}; ////should be taken from db
+  UInt_t triggerMaskAvail[nObservables] = {1, 1, 1, 1, 1,  1,	1,	4,4,1, 1,1,1,1,1,1,1,1,1,1,1,1,1}; 
   if(OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun) >0){
     reject_below[0]= OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun)*0.5;
     reject_above[0]= OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun)/0.7;
@@ -63,6 +63,19 @@ Bool_t DataQuality::Init(PadmeAnalysisEvent* event,  Bool_t fHistoModeVal, TStri
     reject_below[1]= OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)- OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)*0.10;
     reject_above[1]= OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)+OfflineServer::GetInstance()->getPeriodMeanEHitOverPoT(fNRun)*0.10;
   }
+  TString mapname = "Analyzers/ECal_map_2.txt";
+  std::ifstream MapFile(mapname.Data());
+    std::string line;
+    if(MapFile.is_open()){
+      int SU,px,py,BN,CH, isdead, HVslot, HVchannel;
+      while(getline(MapFile,line)){
+        std::stringstream(line) >> SU >> px >> py >> BN >> CH >> isdead >> HVslot >> HVchannel;
+        fCellMap[100*px+py] = HVslot;
+        }
+    }else{
+      std::cout<<"file 'Analyzers/ECal_map_2.txt' not found -->check your paths"<<std::endl;
+      exit(1);
+    }
 
 
   for (int i=0; i<nObservables; i++){
@@ -169,7 +182,8 @@ Bool_t DataQuality::Process(){
       }
       if(fNPoTAnalysis->GetNPoTLGCorr()!=0) Value = TotHitE/fNPoTAnalysis->GetNPoTLGCorr();
       else Value = 0;
-      }else if((iter->name).CompareTo("POTBunchLength")==0){
+      }
+      else if((iter->name).CompareTo("POTBunchLength")==0){
         Value = fEvent->LeadGlassRecoEvent->GetBunchLength();
 
       }else if((iter->name).CompareTo("LGPed")==0){
@@ -193,6 +207,19 @@ Bool_t DataQuality::Process(){
         if(fEvent->LeadGlass2RecoEvent)Value = fEvent->LeadGlass2RecoEvent->GetTotalCharge(0);
         else Value=0;
 
+      }else if(iter->name.BeginsWith("EHitOverPOT_HVSlot")){
+        for(int HVsloti =0; HVsloti<14; HVsloti++){
+          if((iter->name).CompareTo(Form("EHitOverPOT_HVSlot%d",HVsloti))==0){
+            Double_t TotHitE=0;
+            for(int iHit = 0;iHit <fEvent->ECalRecoEvent->GetNHits() ; iHit++) {
+              double HitE = fEvent->ECalRecoEvent->Hit(iHit)->GetEnergy();
+            
+              if(fCellMap[fEvent->ECalRecoEvent->Hit(iHit)->GetChannelId()]==HVsloti) TotHitE+=HitE;
+            }
+            if(fNPoTAnalysis->GetNPoTLGCorr()!=0) Value = TotHitE/fNPoTAnalysis->GetNPoTLGCorr();
+            else Value = 0;
+          }
+        }
       }else{
       Value = 1;
       //std::cout<<" DataQuality ** WARNING ** The "<<(iter->name).Data() << " observable is not implemented"<<std::endl;

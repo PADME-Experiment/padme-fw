@@ -80,9 +80,9 @@ void BeamFileReader::LoadBkgParam(G4int flag)
       if (o.isScale) fBkgSampler->ScaleFraction(o.name,o.value);
       else           fBkgSampler->SetFraction(o.name,o.value);
     }
-    if (fBkgSampler->TotalFraction() >= 1.) {
+    if (fBkgSampler->TotalFraction() > 1.) {
       G4cerr << "BeamFileReader - ERROR - total background fraction " << fBkgSampler->TotalFraction()
-             << " >= 1" << G4endl;
+             << " > 1" << G4endl;
       exit(1);
     }
   } else if (!overrides.empty()) {

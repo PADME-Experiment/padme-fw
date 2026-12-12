@@ -32,13 +32,13 @@ bool TargetNPoT::BeamTrigger() const { return evt->RecoEvent->GetTriggerMaskBit(
 
 
 TargetNPoT::TargetNPoT(const char *s, int valid, int verb)
-    : PadmeVAnalyser(s, valid, verb), fCurRun(-1), fCurBook(nullptr)
+    : PadmeVAnalyser(s, valid, verb), fCurRun(-1), fCurBook(nullptr), fGlobalDir(nullptr)
 {
   ReadConfig();
 }
 
 TargetNPoT::TargetNPoT(const char *s)
-    : PadmeVAnalyser(s), fCurRun(-1), fCurBook(nullptr)
+    : PadmeVAnalyser(s), fCurRun(-1), fCurBook(nullptr), fGlobalDir(nullptr)
 {
   ReadConfig();
 }
@@ -104,6 +104,8 @@ void TargetNPoT::ReadConfig()
   fEmulRunII = npot::EnvDouble("NPOT_EMUL_RUNII", 1.) != 0.;   // RunIInPOTcalc of the reconstruction
   fEmulRuler = npot::EnvDouble("NPOT_EMUL_RULER", 52.);         // Ruler of the reconstruction
   fEmulTol = npot::EnvDouble("NPOT_EMUL_TOL", 0.002);           // [mm]
+  fRunAxisMin = (int)npot::EnvDouble("NPOT_RUNAXIS_MIN", 30000.);
+  fRunAxisMax = (int)npot::EnvDouble("NPOT_RUNAXIS_MAX", 31000.);
 }
 
 
@@ -206,6 +208,7 @@ Bool_t TargetNPoT::InitHistos(){
 
   HistoSvc *hSvc = HistoSvc::GetInstance();
   hSvc->makeFileDir(GetName());
+  fGlobalDir = gDirectory;
 
   fBooks.clear();
   fCurRun = -1;
@@ -690,6 +693,45 @@ void TargetNPoT::FitMonitors(npot::RunBook &b, TDirectory *d)
 }
 
 
+void TargetNPoT::WriteSummaryVsRun(const std::map<int, std::vector<npot::SummaryField>> &rows)
+{
+  if (rows.empty()) return;
+  if (!fGlobalDir) {
+    std::cout << "TargetNPoT: no global output directory (InitHistos not called), summary-vs-run histograms not written\n";
+    return;
+  }
+  TDirectory *d = fGlobalDir->GetDirectory("summaryVsRun");
+  if (!d) d = fGlobalDir->mkdir("summaryVsRun", "every summary CSV column vs run number");
+  if (!d) return;
+  const int nb = fRunAxisMax - fRunAxisMin + 1;
+  const double lo = fRunAxisMin - 0.5, hi = fRunAxisMax + 0.5;
+  for (const auto &kv : rows)
+    if (kv.first < fRunAxisMin || kv.first > fRunAxisMax)
+      std::cout << "TargetNPoT: WARNING run " << kv.first << " outside the summary-vs-run axis [" << fRunAxisMin
+                << ", " << fRunAxisMax << "] (set NPOT_RUNAXIS_MIN/MAX)\n";
+  TDirectory *prev = gDirectory;
+  TH1D *present = new TH1D("NPoT_vsRun_present", "1 for every run in this file;run;present", nb, lo, hi);
+  present->SetDirectory(d);
+  for (const auto &kv : rows) present->SetBinContent(present->FindBin(kv.first), 1.);
+  const std::vector<npot::SummaryField> &first = rows.begin()->second;
+  for (size_t k = 1; k < first.size(); ++k) {   // field 0 is the run number itself
+    const std::string &col = first[k].name;
+    TH1D *h = new TH1D(("NPoT_vsRun_" + col).c_str(), (col + " vs run;run;" + col).c_str(), nb, lo, hi);
+    h->SetDirectory(d);
+    for (const auto &kv : rows) {
+      if (k >= kv.second.size()) continue;
+      const npot::SummaryField &sf = kv.second[k];
+      if (!std::isfinite(sf.value)) continue;
+      const int bin = h->FindBin(kv.first);
+      h->SetBinContent(bin, sf.value);
+      h->SetBinError(bin, (std::isfinite(sf.error) && sf.error > 0.) ? sf.error : 0.);
+    }
+  }
+  if (prev) prev->cd();
+  std::cout << "summary-vs-run histograms: " << first.size() - 1 << " in " << d->GetPath() << "\n";
+}
+
+
 Bool_t TargetNPoT::Finalize()
 {
   std::cerr << "=== TargetNPoT::Finalize ===" << std::endl;
@@ -715,6 +757,7 @@ Bool_t TargetNPoT::Finalize()
   npot::WriteSummaryHeader(sumcsv);
 
   npot::Sums grand, grandGood;           // all data runs of this job, merged
+  std::map<int, std::vector<npot::SummaryField>> summaryRows;
   bool anyIncomplete = false;
 
   std::cout << "\n==================== TargetNPoT summary ====================\n";
@@ -753,6 +796,7 @@ Bool_t TargetNPoT::Finalize()
     }
     npot::WriteRunRow(csv, b, fCal, fm, fs);
     npot::WriteSummaryRow(sumcsv, b, fCal, fm, fs, fMinNPoT, fFineChunk, fQc, fChunkSize, fRequireBeam);   // returns at once for MC
+    if (!b.isMC) summaryRows[run] = npot::SummaryFields(b, fCal, fm, fs, fMinNPoT, fFineChunk, fQc, fChunkSize, fRequireBeam);
 
     std::cout << "Run " << run << (b.isMC ? "  [MC]" : "") << "\n"
               << "  events seen            : " << b.nSeen << "\n";
@@ -882,6 +926,7 @@ Bool_t TargetNPoT::Finalize()
             << "chunk csv (all chunks, all runs): " << chunkName << "\n" << std::endl;
   csv.close();
   sumcsv.close();
+  WriteSummaryVsRun(summaryRows);
 
   std::ofstream cc(chunkName.c_str());
   npot::WriteChunksCsv(cc, fBooks, fChunkSize);

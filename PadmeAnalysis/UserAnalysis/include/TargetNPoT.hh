@@ -656,35 +656,18 @@ inline void WriteGoodChunksCsv(std::ostream &os, const RunBook &b, const QcConfi
     if (c.second.status == kGood) WriteChunkRow(os, b.run, chunkSize, c.second);
 }
 
-inline void WriteSummaryHeader(std::ostream &os)
-{
-  os << "run,events_seen,no_target,bad_value,"
-        "valid_n,valid_sum,alldet_n,alldet_sum,selected_n,selected_sum,npot_min_cut,"
-        "per_bunch_mean,per_bunch_rms,per_bunch_skew,"
-        "gauss_core_mean,gauss_core_sigma,gauss_core_mean_x_N,gauss_vs_sum_pct,"
-        "evt_min,evt_max,event_span,span_minus_seen,warn_gaps,n_nonmonotonic,warn_nonmonotonic,"
-        "unc_rho_nominal,relunc_pct_rho_nominal,unc_rho_estimate,relunc_pct_rho_estimate,"
-        "unc_rho_plus1,relunc_pct_rho_plus1,"
-        "comp_slope,comp_intercept,comp_noise,comp_method,comp_ref,rho_nominal,rho_estimate,incomplete,"
-        "fine_window_events,fine_windows,fine_empty_windows,"
-        "alt_n,alt_sum,alt_missing,alt_vs_selected_pct,"
-        "chunk_size,n_chunks,n_chunks_good,n_chunks_bad,n_chunks_unrated,qc_applicable,qc_nsigma,";
-  for (int m = 0; m < kNMon; ++m)
-    os << "fit_mean_" << MonName(m) << ",fit_sigma_" << MonName(m) << ",fit_ok_" << MonName(m) << ',';
-  os << "good_n,good_sum,good_frac_pct,good_unc_rho_nominal,good_relunc_pct_rho_nominal,"
-        "good_unc_rho_estimate,good_relunc_pct_rho_estimate,good_unc_rho_plus1,good_relunc_pct_rho_plus1,"
-        "good_comp_slope,good_comp_intercept,good_comp_noise,good_alt_sum,"
-        "ymax_n,ymax_off_core_pct,beam_x_mean,beam_x_sigma,beam_y_mean,beam_y_sigma,"
-        "require_beam,n_beam_trig,paper_beam_n,paper_beam_sum,paper_min_n,paper_min_sum,"
-        "paper_gauss_mean,paper_gauss_sigma,paper_fit_ok,paper_win_lo,paper_win_hi,paper_5s_n,paper_5s_sum,"
-        "r_n,r_mean,r_rms,rfit_slope,rfit_intercept,nb_asym_mean,ped_n,ped_tails_mean,ped_tails_rms,ped_nb_mean,ped_nb_rms\n";
-}
+struct SummaryField {
+  std::string name;
+  double value = 0.;
+  double error = 0.;
+};
 
-inline void WriteSummaryRow(std::ostream &os, const RunBook &b, const Calibration &c,
-                            double fitMean, double fitSigma, double minNPoT, long long fineSize,
-                            const QcConfig &q, long long chunkSize, bool requireBeam = false)
+inline std::vector<SummaryField> SummaryFields(const RunBook &b, const Calibration &c,
+                                               double fitMean, double fitSigma, double minNPoT, long long fineSize,
+                                               const QcConfig &q, long long chunkSize, bool requireBeam = false)
 {
-  if (b.isMC) return;
+  std::vector<SummaryField> f;
+  auto add = [&f](const std::string &n, double v, double e = 0.) { f.push_back({n, v, e}); };
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const Sums &s = b.selected;
   const long long span = (b.evtMax >= 0) ? (b.evtMax - b.evtMin + 1) : -1;
@@ -701,43 +684,131 @@ inline void WriteSummaryRow(std::ostream &os, const RunBook &b, const Calibratio
       if (it == b.fine.end() || it->second.nSel == 0) ++nEmpty;
     }
   }
-  os << std::setprecision(15);
-  os << b.run << ',' << b.nSeen << ',' << b.nNoTarget << ',' << b.nBadValue << ','
-     << b.valid.n << ',' << b.valid.Sum() << ',' << b.allDet.n << ',' << b.allDet.Sum() << ','
-     << s.n << ',' << s.Sum() << ',' << minNPoT << ','
-     << s.Mean() << ',' << s.Rms() << ',' << s.Skew() << ','
-     << fitMean << ',' << fitSigma << ',' << gaussN << ',' << gaussPct << ','
-     << (b.evtMax >= 0 ? b.evtMin : -1) << ',' << b.evtMax << ',' << span << ','
-     << (span > 0 ? span - b.nSeen : 0) << ',' << ((span > 0 && span != b.nSeen) ? 1 : 0) << ','
-     << b.nNonMonotonic << ',' << (b.nNonMonotonic > 0 ? 1 : 0) << ','
-     << u0.total << ',' << 100. * u0.relTotal << ',' << ue.total << ',' << 100. * ue.relTotal << ','
-     << up.total << ',' << 100. * up.relTotal << ','
-     << u0.uSlope << ',' << u0.uIntercept << ',' << u0.uNoise << ',' << u0.uMethod << ',' << u0.uRef << ','
-     << c.rho << ',' << c.rhoEstimate << ',' << (u0.incomplete ? 1 : 0) << ','
-     << fineSize << ',' << nWin << ',' << nEmpty << ',';
+  add("run", b.run);
+  add("events_seen", b.nSeen);
+  add("no_target", b.nNoTarget);
+  add("bad_value", b.nBadValue);
+  add("valid_n", b.valid.n);
+  add("valid_sum", b.valid.Sum());
+  add("alldet_n", b.allDet.n);
+  add("alldet_sum", b.allDet.Sum());
+  add("selected_n", s.n);
+  add("selected_sum", s.Sum(), u0.total);
+  add("npot_min_cut", minNPoT);
+  add("per_bunch_mean", s.Mean(), s.Sem());
+  add("per_bunch_rms", s.Rms());
+  add("per_bunch_skew", s.Skew());
+  add("gauss_core_mean", fitMean);
+  add("gauss_core_sigma", fitSigma);
+  add("gauss_core_mean_x_N", gaussN);
+  add("gauss_vs_sum_pct", gaussPct);
+  add("evt_min", b.evtMax >= 0 ? b.evtMin : -1);
+  add("evt_max", b.evtMax);
+  add("event_span", span);
+  add("span_minus_seen", span > 0 ? span - b.nSeen : 0);
+  add("warn_gaps", (span > 0 && span != b.nSeen) ? 1 : 0);
+  add("n_nonmonotonic", b.nNonMonotonic);
+  add("warn_nonmonotonic", b.nNonMonotonic > 0 ? 1 : 0);
+  add("unc_rho_nominal", u0.total);
+  add("relunc_pct_rho_nominal", 100. * u0.relTotal);
+  add("unc_rho_estimate", ue.total);
+  add("relunc_pct_rho_estimate", 100. * ue.relTotal);
+  add("unc_rho_plus1", up.total);
+  add("relunc_pct_rho_plus1", 100. * up.relTotal);
+  add("comp_slope", u0.uSlope);
+  add("comp_intercept", u0.uIntercept);
+  add("comp_noise", u0.uNoise);
+  add("comp_method", u0.uMethod);
+  add("comp_ref", u0.uRef);
+  add("rho_nominal", c.rho);
+  add("rho_estimate", c.rhoEstimate);
+  add("incomplete", u0.incomplete ? 1 : 0);
+  add("fine_window_events", fineSize);
+  add("fine_windows", nWin);
+  add("fine_empty_windows", nEmpty);
   const double altPct = (b.selectedAltRef.Sum() > 0)
                             ? 100. * (b.selectedAlt.Sum() - b.selectedAltRef.Sum()) / b.selectedAltRef.Sum() : nan;
-  os << b.selectedAlt.n << ',' << b.selectedAlt.Sum() << ',' << b.nAltMissing << ',' << altPct << ','
-     << chunkSize << ',' << b.chunks.size() << ',' << b.nChunksGood << ',' << b.nChunksBad << ','
-     << b.nChunksUnrated << ',' << (b.qcApplicable ? 1 : 0) << ',' << q.nSigma << ',';
-  for (int m = 0; m < kNMon; ++m)
-    os << b.monFit[m].mean << ',' << b.monFit[m].sigma << ',' << (b.monFit[m].fitted ? 1 : 0) << ',';
+  add("alt_n", b.selectedAlt.n);
+  add("alt_sum", b.selectedAlt.Sum());
+  add("alt_missing", b.nAltMissing);
+  add("alt_vs_selected_pct", altPct);
+  add("chunk_size", chunkSize);
+  add("n_chunks", (double)b.chunks.size());
+  add("n_chunks_good", b.nChunksGood);
+  add("n_chunks_bad", b.nChunksBad);
+  add("n_chunks_unrated", b.nChunksUnrated);
+  add("qc_applicable", b.qcApplicable ? 1 : 0);
+  add("qc_nsigma", q.nSigma);
+  for (int m = 0; m < kNMon; ++m) {
+    add(std::string("fit_mean_") + MonName(m), b.monFit[m].mean);
+    add(std::string("fit_sigma_") + MonName(m), b.monFit[m].sigma);
+    add(std::string("fit_ok_") + MonName(m), b.monFit[m].fitted ? 1 : 0);
+  }
   Uncertainty g0 = ComputeUncertainty(b.good, c, c.rho);
   Uncertainty ge = ComputeUncertainty(b.good, c, c.rhoEstimate);
   Uncertainty gp = ComputeUncertainty(b.good, c, +1.0);
-  os << b.good.n << ',' << b.good.Sum() << ',' << (s.Sum() > 0 ? 100. * b.good.Sum() / s.Sum() : nan) << ','
-     << g0.total << ',' << 100. * g0.relTotal << ',' << ge.total << ',' << 100. * ge.relTotal << ','
-     << gp.total << ',' << 100. * gp.relTotal << ','
-     << g0.uSlope << ',' << g0.uIntercept << ',' << g0.uNoise << ',' << b.goodAlt.Sum() << ','
-     << b.nYMax << ',' << (b.nYMax > 0 ? 100. * (double)b.nYMaxOffCore / (double)b.nYMax : nan) << ','
-     << b.beamXMean << ',' << b.beamXSigma << ',' << b.beamYMean << ',' << b.beamYSigma << ','
-     << (requireBeam ? 1 : 0) << ',' << b.nBeamTrig << ',' << b.paperBeam.n << ',' << b.paperBeam.Sum() << ','
-     << b.paperMin.n << ',' << b.paperMin.Sum() << ',' << b.paperMean << ',' << b.paperSigma << ','
-     << (b.paperFitOk ? 1 : 0) << ',' << b.paperLo << ',' << b.paperHi << ',' << b.paper5sN << ',' << b.paper5sSum << ','
-     << b.rStudy.n << ',' << b.rStudy.MeanR() << ',' << b.rStudy.RmsR() << ',' << b.rStudy.Slope() << ','
-     << b.rStudy.Intercept() << ',' << b.rStudy.MeanAsym() << ',' << b.pedTails.n << ','
-     << (b.pedTails.n ? b.pedTails.Mean() : nan) << ',' << (b.pedTails.n ? b.pedTails.Rms() : nan) << ','
-     << (b.pedNb.n ? b.pedNb.Mean() : nan) << ',' << (b.pedNb.n ? b.pedNb.Rms() : nan) << '\n';
+  add("good_n", b.good.n);
+  add("good_sum", b.good.Sum(), g0.total);
+  add("good_frac_pct", s.Sum() > 0 ? 100. * b.good.Sum() / s.Sum() : nan);
+  add("good_unc_rho_nominal", g0.total);
+  add("good_relunc_pct_rho_nominal", 100. * g0.relTotal);
+  add("good_unc_rho_estimate", ge.total);
+  add("good_relunc_pct_rho_estimate", 100. * ge.relTotal);
+  add("good_unc_rho_plus1", gp.total);
+  add("good_relunc_pct_rho_plus1", 100. * gp.relTotal);
+  add("good_comp_slope", g0.uSlope);
+  add("good_comp_intercept", g0.uIntercept);
+  add("good_comp_noise", g0.uNoise);
+  add("good_alt_sum", b.goodAlt.Sum());
+  add("ymax_n", b.nYMax);
+  add("ymax_off_core_pct", b.nYMax > 0 ? 100. * (double)b.nYMaxOffCore / (double)b.nYMax : nan);
+  add("beam_x_mean", b.beamXMean);
+  add("beam_x_sigma", b.beamXSigma);
+  add("beam_y_mean", b.beamYMean);
+  add("beam_y_sigma", b.beamYSigma);
+  add("require_beam", requireBeam ? 1 : 0);
+  add("n_beam_trig", b.nBeamTrig);
+  add("paper_beam_n", b.paperBeam.n);
+  add("paper_beam_sum", b.paperBeam.Sum());
+  add("paper_min_n", b.paperMin.n);
+  add("paper_min_sum", b.paperMin.Sum());
+  add("paper_gauss_mean", b.paperMean);
+  add("paper_gauss_sigma", b.paperSigma);
+  add("paper_fit_ok", b.paperFitOk ? 1 : 0);
+  add("paper_win_lo", b.paperLo);
+  add("paper_win_hi", b.paperHi);
+  add("paper_5s_n", b.paper5sN);
+  add("paper_5s_sum", b.paper5sSum);
+  add("r_n", b.rStudy.n);
+  add("r_mean", b.rStudy.MeanR(), b.rStudy.n > 1 ? b.rStudy.RmsR() / std::sqrt((double)b.rStudy.n) : 0.);
+  add("r_rms", b.rStudy.RmsR());
+  add("rfit_slope", b.rStudy.Slope());
+  add("rfit_intercept", b.rStudy.Intercept());
+  add("nb_asym_mean", b.rStudy.MeanAsym());
+  add("ped_n", b.pedTails.n);
+  add("ped_tails_mean", b.pedTails.n ? b.pedTails.Mean() : nan, b.pedTails.Sem());
+  add("ped_tails_rms", b.pedTails.n ? b.pedTails.Rms() : nan);
+  add("ped_nb_mean", b.pedNb.n ? b.pedNb.Mean() : nan, b.pedNb.Sem());
+  add("ped_nb_rms", b.pedNb.n ? b.pedNb.Rms() : nan);
+  return f;
+}
+
+inline void WriteSummaryHeader(std::ostream &os)
+{
+  const std::vector<SummaryField> f = SummaryFields(RunBook(), Calibration(), 0., 0., 0., 0, QcConfig(), 0);
+  for (size_t i = 0; i < f.size(); ++i) os << (i ? "," : "") << f[i].name;
+  os << '\n';
+}
+
+inline void WriteSummaryRow(std::ostream &os, const RunBook &b, const Calibration &c,
+                            double fitMean, double fitSigma, double minNPoT, long long fineSize,
+                            const QcConfig &q, long long chunkSize, bool requireBeam = false)
+{
+  if (b.isMC) return;
+  const std::vector<SummaryField> f = SummaryFields(b, c, fitMean, fitSigma, minNPoT, fineSize, q, chunkSize, requireBeam);
+  os << std::setprecision(15);
+  for (size_t i = 0; i < f.size(); ++i) os << (i ? "," : "") << f[i].value;
+  os << '\n';
 }
 
 } // namespace npot
@@ -775,6 +846,7 @@ private:
   void BookEmulHistos(int run);
   void EmulateRecoX(const npot::EventInfo &e, int run);
   void WriteEmulHistos(TFile *f);
+  void WriteSummaryVsRun(const std::map<int, std::vector<npot::SummaryField>> &rows);
 
   
   int                RunNumber()   const;
@@ -839,21 +911,21 @@ private:
   std::map<int, PosHists>                         fPosHists;
   std::map<int, std::map<long long, npot::PosWin>> fPosWin;   // key = event number / fFineChunk
 
-  // rebuild of the reconstruction's getX (running mean of the never-reset X profile)
+  // rebuild of the reconstruction's getX 
   struct EmulHists {
-    TH1D *qOverT = nullptr;          // Qx / T per bunch
-    TProfile *qOverTvsN = nullptr;   // Qx / T vs nPOT
-    TH1D *dC = nullptr;              // cbar - cmax [channels]
-    TH1D *cMax = nullptr;            // hottest positive X channel (0 = none)
-    TH1D *term = nullptr;            // this bunch's own profile mean, in mm (what one bunch alone would give)
-    TProfile *chargeSigned = nullptr;   // mean charge per channel 1..32, all signs
-    TProfile *chargePos = nullptr;      // mean positive charge per channel 1..32 (negative counted as 0)
-    TH2D *emulVsReco = nullptr;      // rebuilt vs stored getX
-    TH1D *resid = nullptr;           // stored - rebuilt getX
+    TH1D *qOverT = nullptr;          
+    TProfile *qOverTvsN = nullptr;  
+    TH1D *dC = nullptr;              
+    TH1D *cMax = nullptr;            
+    TH1D *term = nullptr;            
+    TProfile *chargeSigned = nullptr;   
+    TProfile *chargePos = nullptr;      
+    TH2D *emulVsReco = nullptr;      
+    TH1D *resid = nullptr;           
   };
   struct EmulState {
-    long double num = 0, den = 0;          // running sums of the current reco job
-    long double runNum = 0, runDen = 0;    // sums over the whole run (as if one reco job)
+    long double num = 0, den = 0;          
+    long double runNum = 0, runDen = 0;    
     long long n = 0, nInJob = 0, resets = 0, matched = 0, unmatched = 0, mismatchHits = 0;
     long long nRatio = 0, nRatioAbove1 = 0;
     long double sumRatio = 0, sumDC = 0;
@@ -862,6 +934,8 @@ private:
   std::map<int, EmulState>     fEmulState;
   int                          fCurRun;
   npot::RunBook               *fCurBook;
+  TDirectory                  *fGlobalDir;        
+  int                          fRunAxisMin, fRunAxisMax;  
 };
 
 #endif

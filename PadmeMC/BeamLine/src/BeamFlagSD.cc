@@ -1,4 +1,6 @@
 #include "BeamFlagSD.hh"
+#include "BeamLineGeometry.hh" // 11/12/2026
+#include "G4LogicalVolume.hh"   // 11/12/2026
 
 #include "G4UnitsTable.hh"
 #include "G4HCofThisEvent.hh"
@@ -47,11 +49,28 @@ G4bool BeamFlagSD::ProcessHits(G4Step* aStep, G4TouchableHistory*)
 //  G4cout<<"NAME "<<touchHPre->GetVolume()->GetName()<<G4endl;
 
   // this way you only see primary particle there is a component coming form background that is killed here.
-  if(aStep->GetPreStepPoint()->GetStepStatus()==fGeomBoundary && aStep->GetTrack()->GetParentID()==0){
+  // 11/12/2026 besides the primaries, optionally the secondaries born in the skins of the collimators
+  // SLTB2-5, in the pulsed magnet or (14/12/2026) in the pipes of the LINAC wall (direct daughters only: their own descendants are not recorded).
+  // They are written in beam_output.txt only, not in the histograms (see EventAction::AddBeamFlagHits)
+  if (aStep->GetPreStepPoint()->GetStepStatus()!=fGeomBoundary) return true;
+  const G4Track* track = aStep->GetTrack();
+  G4int origin = -1;
+  if (track->GetParentID()==0) {
+    origin = 0;
+  } else if (BeamLineGeometry::GetInstance()->BeamFlagSecondariesAreEnabled() && track->GetLogicalVolumeAtVertex()) {
+    // 14/12/2026 codes of BeamLineGeometry::OriginCode: 2-5 skins of SLTB2-5, 6 pulsed magnet,
+    // 7 BeamLineInWallPipe, 8 BeamLineInLinacPipe (7 and 8 only when their kill is disabled),
+    // 18 BeamLineWallGapPipe
+    G4int code = BeamLineGeometry::GetInstance()->OriginCode(track->GetLogicalVolumeAtVertex(),track->GetVertexPosition());
+    if ((code >= 2 && code <= 8) || code == 18) origin = code;
+  }
+  if (origin >= 0) {
   //  if(aStep->GetPreStepPoint()->GetStepStatus()==fGeomBoundary){
     BeamFlagHit* newHit = new BeamFlagHit(); // MR 26/11/2026 allocate only if stored: was leaking every skipped step
     newHit->SetEnergy(edep);
     newHit->SetTrackId(aStep->GetTrack()->GetTrackID()); // MR 20/11/2026
+    newHit->SetPDG(track->GetDefinition()->GetPDGEncoding()); // 11/12/2026
+    newHit->SetOrigin(origin);                                // 11/12/2026
     newHit->SetTime(aStep->GetPreStepPoint()->GetGlobalTime());
     newHit->SetTrackEnergy(aStep->GetPreStepPoint()->GetTotalEnergy()); //M. Raggi 2/04/2019
     newHit->SetPDir(aStep->GetTrack()->GetMomentumDirection());  //this is post step we want the exit direction

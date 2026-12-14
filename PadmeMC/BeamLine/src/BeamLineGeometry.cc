@@ -7,6 +7,8 @@
 // --------------------------------------------------------------
 
 #include "BeamLineGeometry.hh"
+#include "G4LogicalVolume.hh"
+#include <cstring>
 
 using namespace CLHEP;
 
@@ -22,6 +24,9 @@ BeamLineGeometry::BeamLineGeometry()
 {
   fDetectorSetup = 10; // Default to 2019 setup
 
+  // 11/12/2026 skin of the collimators: by default one radiation length of tungsten
+  fSLTBSkinThickness = -1.;
+
   // By default the Be window is positioned
   fBeWindowEnable = true;
   fMylarWindowEnable = true;
@@ -30,6 +35,11 @@ BeamLineGeometry::BeamLineGeometry()
   fBeWSensitiveDetectorName = "BeWSD";
   fMylarWSensitiveDetectorName = "MylarWSD";
   fBeamFlagEnable = true;
+  fBeamFlagSecondaries = true; // 11/12/2026 secondaries from collimator skins and pulsed magnet
+  fKillInWallPipe  = true;     // 14/12/2026 as before
+  fKillInLinacPipe = true;     // 14/12/2026 as before
+  fECalEntryFlag   = true;     // 14/12/2026 flag 11
+  fECalEntryEmin   = 1.*MeV;   // 14/12/2026
   // Set Be window sensitive detector positioned
   // Define name of Be window sensitive detector
   fBeamFlag1SensitiveDetectorName = "BDSFL";
@@ -333,4 +343,61 @@ void BeamLineGeometry::SetDetectorSetup(G4int setup)
 
   }
 
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+// 14/12/2026 origin code of a production vertex, see BeamLineGeometry.hh. Logical volume names
+// as built in BeamLineStructure and in the PADME detectors (setups 40/50).
+G4int BeamLineGeometry::OriginCodeFromName(const G4String& n)
+{
+  auto starts = [&n](const char* p) { return n.compare(0,strlen(p),p) == 0; };
+  if (n == "BeamSLTB2SkinLogic") return 2;
+  if (n == "BeamSLTB3SkinLogic") return 3;
+  if (n == "BeamSLTB4SkinLogic") return 4;
+  if (n == "BeamSLTB5SkinLogic") return 5;
+  if (n == "logicalStraightPulsedPipe" || n == "logicalPulsedIron") return 6;
+  if (n == "logicalInWallPipe") return 7;
+  if (n == "logicalInLinacPipe") return 8;
+  if (n == "logicLinacWall") return 9;
+  if (n == "logicalDHSTB002toWallPipe") return 10;
+  if (n == "logicalWallGapPipe") return 18; // 14/12/2026 gap pipe between DHSTB002toWallPipe and the wall
+  if (n == "logicalDHSTB002" || n == "logicalBeamPipeIn" || n == "logicalBeamPipeOut") return 11;
+  if (n == "logicalStraightPipe" || n == "logicalMagVol") return -1; // DHSTB001 or DHSTB002: by position
+  if (n == "logicalDHSTB001" || n == "logicalBeamPipe" || n == "logicalDHSTB001_Pipe") return 12;
+  if (starts("logicalMylarWin")) return 13;
+  if (starts("logicQ") || n == "logicSupport" || n == "logicCollSupport") return 14;
+  if (starts("logicalBeamFlag")) return 15;
+  if (n == "logicalSLTB2" || n == "logicalSLTB3" || n == "logicalSLTB4" || n == "logicalSLTB5") return 16;
+  if (n == "VCCP" || n == "CPZFlangeFill" || starts("DN60") || n == "JunPipe" || n == "JunFlange") return 17;
+  if (starts("Target")) return 20;
+  if (starts("Camera") || starts("PHCap") || starts("TPPH") || starts("ChamberECalWindow")) return 21;
+  if (starts("Yoke") || starts("Coil") || n == "Slab" || n == "Neoprene") return 22;
+  if (n == "MMLogic" || n == "TMMLogic" || n == "MMDrift" || n == "TMMDrift" || n == "CarbonVolume" ||
+      n == "MeshVolume" || starts("Faraday") || starts("FR4") || n == "KaptonVolume" || n == "NomexVolume" ||
+      n == "XReadoutVolume" || n == "YReadoutVolume" || n == "MylarClosingVolume" || n == "AluFrameVolume" ||
+      n == "CuFrameVolume" || starts("solidLateral")) return 23;
+  if (starts("ECal")) return 24;
+  // LeadGlass at the end of the line (LeadGlassBlock: "PbGl" envelope, "PbGlBlock", "LightGuide", "SteelSlab", "MuMetal")
+  if (starts("PbGl") || n == "LightGuide" || n == "SteelSlab" || n == "MuMetal") return 27;
+  if (starts("PVeto") || starts("EVeto") || starts("HEPVeto") || starts("SAC") || starts("ETag") ||
+      starts("LeadGlass") || starts("TPix")) return 25;
+  if (n == "world_volume") return 26;
+  return 1;
+}
+
+G4int BeamLineGeometry::OriginCode(const G4LogicalVolume* lv, const G4ThreeVector& vertex)
+{
+  if (!lv) return 1;
+  G4int code;
+  auto it = fOriginCache.find(lv);
+  if (it != fOriginCache.end()) {
+    code = it->second;
+  } else {
+    code = OriginCodeFromName(lv->GetName());
+    fOriginCache[lv] = code;
+  }
+  // flanges and field volumes shared by the two dipoles: DHSTB001 is upstream of the Mylar window
+  // (x > 7 m in setups 40/50), DHSTB002 next to the PADME chamber (x < 1.5 m)
+  if (code == -1) code = (vertex.x() > 4.*m) ? 12 : 11;
+  return code;
 }

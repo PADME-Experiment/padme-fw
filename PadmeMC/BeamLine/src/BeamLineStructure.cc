@@ -23,6 +23,8 @@
 #include "G4ExtrudedSolid.hh"
 #include "G4UnionSolid.hh"
 #include "G4SubtractionSolid.hh"
+#include "G4IntersectionSolid.hh" // 11/12/2026 collimator skin
+#include <algorithm>
 #include "G4TessellatedSolid.hh"
 #include "G4TriangularFacet.hh"
 #include "G4QuadrangularFacet.hh"
@@ -1223,7 +1225,7 @@ void BeamLineStructure::CreateDHSTB001Magnet()
   G4double SLTB2PosZ = strBackPosZ;//-40*mm*(1-cos(yokeAngle))+SLTBThickness*0.5*(1-cos(yokeAngle));
   G4ThreeVector SLTB2Pos = G4ThreeVector(SLTB2PosX,SLTB2PosY,SLTB2PosZ);    
   
-  G4Tubs* solidSLTB2Full = new G4Tubs("solidSLTB2Full",0.,WallPipeRIn-0.1*mm,SLTBThickness,0.*deg,360.*deg);
+  G4Tubs* solidSLTB2Full = new G4Tubs("solidSLTB2Full",0.,WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.*deg,360.*deg); // 11/12/2026 G4Tubs takes the half length: was SLTBThickness, i.e. 70 mm long
   G4VSolid* solidSLTB2Hole = new G4Box("solidSLTB2Hole",SLTB2Aperture*0.5,WallPipeRIn-0.05*mm,SLTBThickness+2*mm);
   G4SubtractionSolid* solidSLTB2 = new G4SubtractionSolid("solidSLTB2",solidSLTB2Full,solidSLTB2Hole,0,G4ThreeVector(0.,0.,0.));
   G4LogicalVolume* logicalSLTB2 = new G4LogicalVolume(solidSLTB2,G4Material::GetMaterial("G4_W"),"logicalSLTB2",0,0,0);
@@ -1233,6 +1235,7 @@ void BeamLineStructure::CreateDHSTB001Magnet()
   //  new G4PVPlacement(MylarWinFlgRot,SLTB2Pos,logicalCollSupport,"CollSuport",fMotherVolume,false,0,true); //rotation matrix    
   // positioning collimators
   new G4PVPlacement(strBackRot,SLTB2Pos,logicalSLTB2,"BeamSLTB2",fMotherVolume,false,0,true);
+  AddSLTBSkin(logicalSLTB2,"BeamSLTB2",WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.5*SLTB2Aperture,false); // 11/12/2026
   printf("positioning SLTB2 at %f %f %f\n",SLTB2PosX,SLTB2PosY,SLTB2PosZ);
   printf("SLTB2 Aperture %f mm\n",SLTB2Aperture);
   //***********************************************************
@@ -1693,6 +1696,30 @@ void BeamLineStructure::CreateWallAndPipe()
   WallPipeRot->rotateY(magnetAngle);
   new G4PVPlacement(WallPipeRot,DHSTB002toWallPipePos,logicalDHSTB002toWallPipe,"BeamLineDHSTB002toWallPipe",fMotherVolume,false,0,true);
 
+  // 14/12/2026 pipe filling the gap between the upstream (wall side) flange of the pulsed magnet and the
+  // start of BeamLineInWallPipe (WallPipeLen from the DHSTB002 entrance): ~29 cm left as vacuum of the
+  // world. The pulsed magnet chamber (see CreatePulsedMagnet) covers the rest of the space between
+  // BeamLineDHSTB002toWallPipe (0-2466 mm) and the wall pipe. Same steel and radii as the other wall
+  // pipes, NOT killed (origin 18). Dimensions to be checked against the BTF line drawings.
+  // Position of the pulsed magnet as in CreatePulsedMagnet: centre at DHSTB002ToPulsedMagnet+L/2 from the
+  // exit of the DHSTB001 flange, so its wall side end is at s = |DHSTB001 exit - mpEnt| - DHSTB002ToPulsedMagnet
+  {
+    const G4ThreeVector DHSTB001FlangeExitPos(7833.494317*mm,0.,-10182.154317*mm); // as in CreatePulsedMagnet
+    G4double sPulsedEnd = (DHSTB001FlangeExitPos.x()-mpEntPosX)/sin(magnetAngle)-geo->GetDHSTB002ToPulsedMagnet();
+    G4double WallGapPipeLen = WallPipeLen-sPulsedEnd;
+    if (sPulsedEnd > DHSTB002toWallPipeLen && WallGapPipeLen > 1.*mm) {
+      G4Tubs* solidWallGapPipe = new G4Tubs("solidWallGapPipe",WallPipeRIn,WallPipeROut,0.5*WallGapPipeLen,0.*deg,360.*deg);
+      G4LogicalVolume* logicalWallGapPipe = new G4LogicalVolume(solidWallGapPipe,G4Material::GetMaterial("G4_STAINLESS-STEEL"),"logicalWallGapPipe",0,0,0);
+      logicalWallGapPipe->SetVisAttributes(steelVisAttr);
+      G4double WallGapPipeS = sPulsedEnd+0.5*WallGapPipeLen; // centre, from the DHSTB002 entrance
+      G4ThreeVector WallGapPipePos = G4ThreeVector(mpEntPosX+WallGapPipeS*sin(magnetAngle),mpEntPosY,
+                                                   mpEntPosZ-WallGapPipeS*cos(magnetAngle));
+      new G4PVPlacement(WallPipeRot,WallGapPipePos,logicalWallGapPipe,"BeamLineWallGapPipe",fMotherVolume,false,0,true);
+      printf("Placing BeamLineWallGapPipe: %.1f mm long, from %.1f to %.1f mm from the DHSTB002 entrance\n",
+             WallGapPipeLen,sPulsedEnd,WallPipeLen);
+    }
+  }
+
   // Create solid pipe From DHSTB002 entrance and BTF Wall
   G4double InWallPipeLen  = geo->GetWallPipeLen();
   G4Tubs* solidInWallPipeFull1 = new G4Tubs("solidInWallPipeFull1",0.,WallPipeROut,0.5*InWallPipeLen,0.*deg,360.*deg);
@@ -2050,14 +2077,14 @@ void BeamLineStructure::CreateAllSLTB()
   G4ThreeVector SLTB4Pos = G4ThreeVector(SLTB4PosX,SLTB4PosY,SLTB4PosZ);    
   G4ThreeVector SLTB3Pos = G4ThreeVector(SLTB3PosX,SLTB3PosY,SLTB3PosZ);    
   
-  G4Tubs* solidSLTB3Full = new G4Tubs("solidSLTB3Full",0.,WallPipeRIn-0.1*mm,SLTBThickness,0.*deg,360.*deg);
+  G4Tubs* solidSLTB3Full = new G4Tubs("solidSLTB3Full",0.,WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.*deg,360.*deg); // 11/12/2026 G4Tubs takes the half length: was SLTBThickness, i.e. 70 mm long
   //  G4VSolid* solidSLTB3Hole = new G4Box("solidSLTB3Hole",SLTB3Aperture*0.5,WallPipeRIn-0.05*mm,SLTBThickness+2*mm);
   G4Box* solidSLTB3Hole =new G4Box("solidSLTB3Hole",WallPipeRIn-0.1*mm,SLTB3Aperture*0.5,SLTBThickness+2*mm);
   G4SubtractionSolid* solidSLTB3 = new G4SubtractionSolid("solidSLTB3",solidSLTB3Full,solidSLTB3Hole,0,G4ThreeVector(0.,0.,0.));
   G4LogicalVolume*  logicalSLTB3 = new G4LogicalVolume(solidSLTB3,G4Material::GetMaterial("G4_W"),"logicalSLTB3",0,0,0);
   logicalSLTB3->SetVisAttributes(steelVisAttr);
 
-  G4Tubs* solidSLTB4Full = new G4Tubs("solidSLTB4Full",0.,WallPipeRIn-0.1*mm,SLTBThickness,0.*deg,360.*deg);
+  G4Tubs* solidSLTB4Full = new G4Tubs("solidSLTB4Full",0.,WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.*deg,360.*deg); // 11/12/2026 G4Tubs takes the half length: was SLTBThickness, i.e. 70 mm long
   G4Box* solidSLTB4Hole = new G4Box("solidSLTB4Hole",SLTB4Aperture*0.5,WallPipeRIn-0.05*mm,SLTBThickness+2*mm);
   G4SubtractionSolid* solidSLTB4 = new G4SubtractionSolid("solidSLTB4",solidSLTB4Full,solidSLTB4Hole,0,G4ThreeVector(0.,0.,0.));
   G4LogicalVolume* logicalSLTB4 = new G4LogicalVolume(solidSLTB4,G4Material::GetMaterial("G4_W"),"logicalSLTB4",0,0,0);
@@ -2069,10 +2096,12 @@ void BeamLineStructure::CreateAllSLTB()
     
   // positioning collimators
   new G4PVPlacement(MylarWinFlgRot,SLTB3Pos,logicalSLTB3,"BeamSLTB3",fMotherVolume,false,0,true);
+  AddSLTBSkin(logicalSLTB3,"BeamSLTB3",WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.5*SLTB3Aperture,true); // 11/12/2026 UP/DW slit
   printf("Placing SLTB3 collimator with aperture %f \n",SLTB3Aperture);
   printf("Placing SLTB3 collimator at %f %f %f \n",SLTB3PosX,SLTB3PosY,SLTB3PosZ);
   
   new G4PVPlacement(MylarWinFlgRot,SLTB4Pos,logicalSLTB4,"BeamSLTB4",fMotherVolume,false,0,true);
+  AddSLTBSkin(logicalSLTB4,"BeamSLTB4",WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.5*SLTB4Aperture,false); // 11/12/2026
   printf("Placing SLTB4 collimator at %f %f %f \n",SLTB4PosX,SLTB4PosY,SLTB4PosZ);
   printf("Placing SLTB4 collimator with aperture %f \n",SLTB4Aperture);
   
@@ -2087,7 +2116,7 @@ void BeamLineStructure::CreateAllSLTB()
   G4double SLTB5PosZ = MylarWinFlgPosZ+(SLTB4ToMylar+SLTBThickness*0.5)*cos(magnetAngle)+SLTB4oSLTB5Distance*cos(magnetAngle);
   G4ThreeVector SLTB5Pos = G4ThreeVector(SLTB5PosX,SLTB5PosY,SLTB5PosZ);    
 
-  G4Tubs* solidSLTB5Full = new G4Tubs("solidSLTB5Full",0.,WallPipeRIn-0.1*mm,SLTBThickness,0.*deg,360.*deg);
+  G4Tubs* solidSLTB5Full = new G4Tubs("solidSLTB5Full",0.,WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.*deg,360.*deg); // 11/12/2026 G4Tubs takes the half length: was SLTBThickness, i.e. 70 mm long
   G4Box*  solidSLTB5Hole = new G4Box("solidSLTB5Hole",SLTB5Aperture*0.5,WallPipeRIn-0.1*mm,SLTBThickness+2*mm);
   G4SubtractionSolid* solidSLTB5 = new G4SubtractionSolid("solidSLTB5",solidSLTB5Full,solidSLTB5Hole,0,G4ThreeVector(0.,0.,0.));
   G4LogicalVolume*  logicalSLTB5 = new G4LogicalVolume(solidSLTB5,G4Material::GetMaterial("G4_W"),"logicalSLTB5",0,0,0);
@@ -2097,6 +2126,7 @@ void BeamLineStructure::CreateAllSLTB()
   //  new G4PVPlacement(MylarWinFlgRot,SLTB5Pos,logicalCollSupport,"CollSuport",fMotherVolume,false,0,true);
   // positioning collimators
   new G4PVPlacement(MylarWinFlgRot,SLTB5Pos,logicalSLTB5,"BeamSLTB5",fMotherVolume,false,0,true);
+  AddSLTBSkin(logicalSLTB5,"BeamSLTB5",WallPipeRIn-0.1*mm,0.5*SLTBThickness,0.5*SLTB5Aperture,false); // 11/12/2026
   printf("Placing SLTB5 collimator at %f %f %f \n",SLTB5PosX,SLTB5PosY,SLTB5PosZ);
   printf("Placing SLTB5 collimator with aperture %f \n",SLTB5Aperture); 
 }
@@ -2104,6 +2134,43 @@ void BeamLineStructure::CreateAllSLTB()
 //
 // Create the pulsed splitting magnets which diverts the beam towards BTF2 
 //
+// 11/12/2026 skin of the collimators SLTB2-5.
+// The collimator is a G4Tubs (radius tubeR, half length halfLen) minus a slit of half width
+// halfAperture, along x (LR collimators SLTB2, SLTB4, SLTB5) or along y (verticalSlit, UP/DW SLTB3).
+// The skin is the tungsten within a distance "skin" from the two faces of the slit, over the whole
+// length of the collimator, i.e. (tube AND |u| < halfAperture+skin) minus the slit, placed as a
+// daughter of the collimator with the same material. SteppingAction kills the tracks entering the
+// collimator ("BeamSLTBn") but not those entering its skin ("BeamSLTBnSkin"): a particle that hits
+// the jaws close to the edge can scatter back into the slit (beam halo), one that goes deeper than
+// the skin is killed when it crosses into the bulk.
+void BeamLineStructure::AddSLTBSkin(G4LogicalVolume* sltb, const G4String& name, G4double tubeR,
+                                    G4double halfLen, G4double halfAperture, G4bool verticalSlit)
+{
+  G4double skin = geo->GetSLTBSkinThickness();
+  if (skin < 0.) skin = G4Material::GetMaterial("G4_W")->GetRadlen(); // one X0 of tungsten (3.5 mm)
+  if (skin <= 0. || halfAperture <= 0.) return;
+
+  G4double outer = std::min(halfAperture+skin,tubeR+1.*mm); // beyond the tube the jaw is all skin
+  G4double big = tubeR+1.*mm; // larger than the tube in the direction along the slit
+  G4Tubs* solidFull = new G4Tubs(name+"SkinTube",0.,tubeR,halfLen,0.*deg,360.*deg);
+  G4Box* solidSlab;
+  G4Box* solidHole;
+  if (verticalSlit) {
+    solidSlab = new G4Box(name+"SkinSlab",big,outer,halfLen+1.*mm);
+    solidHole = new G4Box(name+"SkinHole",big+1.*mm,halfAperture,halfLen+2.*mm);
+  } else {
+    solidSlab = new G4Box(name+"SkinSlab",outer,big,halfLen+1.*mm);
+    solidHole = new G4Box(name+"SkinHole",halfAperture,big+1.*mm,halfLen+2.*mm);
+  }
+  G4IntersectionSolid* solidJaws = new G4IntersectionSolid(name+"SkinJaws",solidFull,solidSlab);
+  G4SubtractionSolid* solidSkin = new G4SubtractionSolid(name+"Skin",solidJaws,solidHole);
+  G4LogicalVolume* logicalSkin = new G4LogicalVolume(solidSkin,sltb->GetMaterial(),name+"SkinLogic",0,0,0);
+  logicalSkin->SetVisAttributes(G4VisAttributes(G4Colour::Red()));
+  new G4PVPlacement(0,G4ThreeVector(),logicalSkin,name+"Skin",sltb,false,0,true);
+  printf("Placing skin of %s: %.3f mm of %s along the slit faces (half aperture %.3f mm)\n",
+         name.data(),skin/mm,sltb->GetMaterial()->GetName().data(),halfAperture/mm);
+}
+
 void BeamLineStructure::CreatePulsedMagnet()
 {
   printf("Setting up pulsed magnet for 2022 simulations \n");

@@ -64,6 +64,9 @@ private:
   void PositionAllQuads();   //Raggi 08/2022
   // Fixed position Collimators 
   void CreateAllSLTB();      //Raggi 08/2022
+  // 11/12/2026 skin of a collimator: daughter volume "<name>Skin" (G4_W) along the slit faces
+  void AddSLTBSkin(G4LogicalVolume* sltb, const G4String& name, G4double tubeR, G4double halfLen,
+                   G4double halfAperture, G4bool verticalSlit);
   void CreatePulsedMagnet(); //Raggi 08/2022
 
   G4LogicalVolume* fMotherVolume;

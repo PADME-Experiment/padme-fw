@@ -14,6 +14,9 @@
 #include "HistoManager.hh"
 #include "MCTruthManager.hh"
 #include "MCTruthParticle.hh"
+#include "BeamLineGeometry.hh"
+#include "G4VTouchable.hh"
+#include "G4LogicalVolume.hh"
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
 
@@ -48,15 +51,64 @@ unsigned int SteppingAction::VolumeFlags(const G4VPhysicalVolume* pv)
     if (n == "world_volume_PV") flags |= kVolWorldPV;
     if (n == "World")           flags |= kVolWorld;
     if (n == "SACCry")          flags |= kVolSACCry;
+    // 14/12/2026 the kill in the two pipes of the LINAC wall can be disabled
+    // (/Detector/BeamLine/KillInWallPipe, KillInLinacPipe); all of them are counted (kVolKillCand)
     if (n == "BeamSLTB2" || n == "BeamSLTB3" || n == "BeamSLTB4" || n == "BeamSLTB5" ||
-        n == "LinacWall" || n == "BeamLineInLinacPipe" || n == "BeamLineInWallPipe") flags |= kVolKill;
+        n == "LinacWall" || n == "BeamLineInLinacPipe" || n == "BeamLineInWallPipe") {
+      flags |= kVolKillCand;
+      BeamLineGeometry* blg = BeamLineGeometry::GetInstance();
+      if (!((n == "BeamLineInWallPipe"  && !blg->KillInWallPipeIsEnabled()) ||
+            (n == "BeamLineInLinacPipe" && !blg->KillInLinacPipeIsEnabled()))) flags |= kVolKill;
+    }
+    if (n == "BeamLineWallGapPipe") flags |= kVolKillCand; // 14/12/2026 counted only, never killed
     if (n == "BeamLineMylarWindow") flags |= kVolMylarFoil; // MR 27/11/2026 foil only, not "BeamLineMylarWinFlange"
     if (n == "PulsedFlangeFront" || n == "PulsedIron") flags |= kVolPulsedMag; // 30/11/2026
+    // 11/12/2026 skins of the collimators: daughters of BeamSLTBn, not in kVolKill
+    if (n == "BeamSLTB2Skin") flags |= kVolSkinSLTB2;
+    if (n == "BeamSLTB3Skin") flags |= kVolSkinSLTB3;
+    if (n == "BeamSLTB4Skin") flags |= kVolSkinSLTB4;
+    if (n == "BeamSLTB5Skin") flags |= kVolSkinSLTB5;
     fVolumeFlags[pv] = flags;
   }
   fLastVolume = pv;
   fLastVolumeFlags = flags;
   return flags;
+}
+
+//....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
+// called at the start of each event (EventAction::BeginOfEventAction)
+void SteppingAction::ResetVolumeCache()
+{
+  fVolumeFlags.clear(); fLastVolume = 0; fLastVolumeFlags = 0;
+  // 14/12/2026 settings of flag 11 and cache of the origin codes
+  BeamLineGeometry* blg = BeamLineGeometry::GetInstance();
+  blg->ResetOriginCache();
+  fECalEntryOn = blg->ECalEntryFlagIsEnabled() && fEventAction && fEventAction->IsBeamOutEnabled();
+  fECalEntryEmin = blg->GetECalEntryEmin();
+}
+
+void SteppingAction::ResetRunCounters()
+{
+  fNPrimaries = 0; fKillCandCount.clear(); fECalEntryCount.clear();
+}
+
+void SteppingAction::PrintRunSummary() const
+{
+  BeamLineGeometry* blg = BeamLineGeometry::GetInstance();
+  G4cout << "PadmeMCInfo - Primaries tracked " << fNPrimaries << G4endl;
+  for (auto& c : fKillCandCount) {
+    const G4String& n = c.first->GetName();
+    G4bool kill = !((n == "BeamLineInWallPipe"  && !blg->KillInWallPipeIsEnabled()) ||
+                    (n == "BeamLineInLinacPipe" && !blg->KillInLinacPipeIsEnabled()) ||
+                    n == "BeamLineWallGapPipe");
+    G4cout << "PadmeMCInfo - Entering " << n << " (kill " << (kill ? "on" : "off") << "): primaries "
+           << c.second[0] << " (" << (fNPrimaries ? 1.e6*c.second[0]/fNPrimaries : 0.) << " per 1M)"
+           << ", secondary entries " << c.second[1] << G4endl;
+  }
+  for (auto& c : fECalEntryCount)
+    G4cout << "PadmeMCInfo - Flag 11 (ECal entry, Ekin > " << blg->GetECalEntryEmin()/MeV << " MeV) origin "
+           << c.first << ": " << (long long)c.second[0] << " particles, mean Ekin "
+           << (c.second[0] > 0 ? c.second[1]/c.second[0]/MeV : 0.) << " MeV" << G4endl;
 }
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
@@ -97,6 +149,67 @@ void SteppingAction::UserSteppingAction(const G4Step* step)
   if ((preFlags & kVolPulsedMag) && step->GetTrack()->GetParentID() == 0) {
     fPulsedMagLossK[step->GetTrack()->GetTrackID()] +=
       step->GetPreStepPoint()->GetKineticEnergy() - step->GetPostStepPoint()->GetKineticEnergy();
+  }
+
+  // 11/12/2026 tag the primaries that cross the skin of a collimator (not killed there, see
+  // BeamLineStructure::AddSLTBSkin): bit mask of the collimators and kinetic energy lost in their
+  // skins, written in beam_output.txt as skinmask and kskin (see EventAction::WriteBeamOutLines)
+  if ((preFlags & kVolSkinAny) && step->GetTrack()->GetParentID() == 0) {
+    const G4int tid = step->GetTrack()->GetTrackID();
+    fSLTBSkinMask[tid] |= (G4int)((preFlags & kVolSkinAny) >> kVolSkinShift);
+    fSLTBSkinLossK[tid] +=
+      step->GetPreStepPoint()->GetKineticEnergy() - step->GetPostStepPoint()->GetKineticEnergy();
+  }
+
+  // 14/12/2026 first step of a track: count the primaries and assign the origin of the chain
+  // (see fChainOrigin), needed by flag 11
+  G4Track* thisTrack = step->GetTrack();
+  if (thisTrack->GetCurrentStepNumber() == 1) {
+    if (thisTrack->GetParentID() == 0) {
+      fNPrimaries++;
+      if (fECalEntryOn) fChainOrigin[thisTrack->GetTrackID()] = 0;
+    } else if (fECalEntryOn) {
+      auto par = fChainOrigin.find(thisTrack->GetParentID());
+      G4int o;
+      if (par != fChainOrigin.end() && par->second != 0) o = par->second; // inherited
+      else o = BeamLineGeometry::GetInstance()->OriginCode(thisTrack->GetLogicalVolumeAtVertex(),
+                                                           thisTrack->GetVertexPosition());
+      fChainOrigin[thisTrack->GetTrackID()] = o;
+    }
+  }
+
+  // 14/12/2026 entries in the kill candidate volumes (collimators bulk, LINAC wall and its pipes):
+  // primaries counted once per event and volume, secondaries at every entry
+  if (postVolume != 0 && (postFlags & kVolKillCand) && postVolume != preVolume) {
+    if (thisTrack->GetParentID() == 0) {
+      if (fPrimEntered.insert(std::make_pair(postVolume,thisTrack->GetTrackID())).second)
+        fKillCandCount[postVolume][0]++;
+    } else {
+      fKillCandCount[postVolume][1]++;
+    }
+  }
+
+  // 14/12/2026 flag 11: particle entering the ECal envelope ("ECal") from outside, written in
+  // beam_output.txt with global position and the origin of its chain (EventAction::AddECalEntryLine)
+  if (fECalEntryOn && postVolume != 0 && (postFlags & kVolECal) &&
+      step->GetPostStepPoint()->GetKineticEnergy() > fECalEntryEmin &&
+      fECalEntered.find(thisTrack->GetTrackID()) == fECalEntered.end()) {
+    G4bool inside = false; // pre-step point already inside the ECal (in a daughter)
+    const G4VTouchable* th = step->GetPreStepPoint()->GetTouchable();
+    for (G4int i = 0; i <= th->GetHistoryDepth(); i++)
+      if (VolumeFlags(th->GetVolume(i)) & kVolECal) { inside = true; break; }
+    if (!inside) {
+      const G4int tid = thisTrack->GetTrackID();
+      fECalEntered.insert(tid);
+      auto co = fChainOrigin.find(tid);
+      G4int origin = (co != fChainOrigin.end()) ? co->second : 1;
+      const G4StepPoint* pp = step->GetPostStepPoint();
+      fEventAction->AddECalEntryLine(tid, thisTrack->GetDefinition()->GetPDGEncoding(), origin,
+                                     pp->GetTotalEnergy(), pp->GetGlobalTime(),
+                                     pp->GetMomentumDirection()*pp->GetTotalEnergy(), pp->GetPosition());
+      auto& c = fECalEntryCount[origin];
+      c[0] += 1.; c[1] += pp->GetKineticEnergy();
+    }
   }
 
   // Save MCTruth kinematics for physics processes (Bremsstrahlung, Bhabha, Annihilation) in Target
@@ -469,7 +582,10 @@ void SteppingAction::UserSteppingAction(const G4Step* step)
   // Killing particle in the LINAC region
   //*************************************
   // Killing in the collimators (BeamSLTB2, BeamSLTB3, BeamSLTB4 and BeamSLTB5 region)
-  // and in the walls and beamlines (LinacWall, BeamLineInLinacPipe, BeamLineInWallPipe):
+  // 11/12/2026 except in their skins "BeamSLTBnSkin" (daughter volumes along the slit faces):
+  // a track is killed when it enters the bulk of the collimator, from the vacuum or from the skin
+  // and in the walls and beamlines (LinacWall, BeamLineInLinacPipe, BeamLineInWallPipe;
+  // 14/12/2026 the kill in the two pipes can be disabled, see VolumeFlags):
   // see VolumeFlags() for the list of volumes
   if(postVolume!=0 && (postFlags & kVolKill)){
     track->SetTrackStatus(fStopAndKill);

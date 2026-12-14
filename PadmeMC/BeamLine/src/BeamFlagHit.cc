@@ -23,6 +23,8 @@ BeamFlagHit::BeamFlagHit(const BeamFlagHit& right)
 {
   fChannelId = right.fChannelId;
   fTrackId = right.fTrackId;
+  fPDG = right.fPDG;       // 11/12/2026
+  fOrigin = right.fOrigin; // 11/12/2026
   fTime = right.fTime;
   fEnergy = right.fEnergy;
   fPosition = right.fPosition;
@@ -35,6 +37,8 @@ const BeamFlagHit& BeamFlagHit::operator=(const BeamFlagHit& right)
 {
   fChannelId = right.fChannelId;
   fTrackId = right.fTrackId;
+  fPDG = right.fPDG;       // 11/12/2026
+  fOrigin = right.fOrigin; // 11/12/2026
   fTime = right.fTime;
   fEnergy = right.fEnergy;
   fPosition = right.fPosition;

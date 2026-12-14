@@ -87,6 +87,9 @@ class EventAction : public G4UserEventAction
   void EnableBeamOut()  { fEnableBeamOut = true; }
   void DisableBeamOut() { fEnableBeamOut = false; if (BeamOut.is_open()) BeamOut.close(); }
   G4bool IsBeamOutEnabled() { return fEnableBeamOut; }
+  // 14/12/2026 flag 11: particle entering the ECal (see SteppingAction), global position
+  void AddECalEntryLine(G4int trackID, G4int pdg, G4int origin, G4double E, G4double t,
+                        const G4ThreeVector& mom, const G4ThreeVector& pos);
   void SetBeamOutFileName(G4String name) { if (BeamOut.is_open()) BeamOut.close(); fBeamOutFileName = name; }
   G4String GetBeamOutFileName() { return fBeamOutFileName; }
 
@@ -135,6 +138,11 @@ class EventAction : public G4UserEventAction
   std::map<G4int,BeamOutLine> fFlag8Lines;
   std::map<G4int,BeamOutLine> fMylarLines;
   std::map<G4int,std::vector<BeamOutLine> > fOtherFlagLines;
+  std::map<G4int,std::pair<G4int,G4int> > fTrackPDGOrigin; // 11/12/2026 track ID -> (PDG, origin) from BeamFlagHit
+  // 14/12/2026 flag 11 lines, filled during the tracking (the buffers above are cleared at the start of
+  // EndOfEventAction): cleared in BeginOfEventAction, merged just before WriteBeamOutLines
+  std::map<G4int,std::vector<BeamOutLine> > fECalEntryLines;
+  std::map<G4int,std::pair<G4int,G4int> > fECalEntryPDGOrigin;
   //G4double fFlag8MylarDEThr; // MR 27/11/2026 replaced by fMylarBremKThr
   G4double fMylarBremKThr;
   G4double fMylarIoniKThr; // MR 27/11/2026 same for the eIoni delta electrons (kioni column)

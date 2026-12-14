@@ -33,6 +33,13 @@ public:
   void SetTrackId(G4int id) { fTrackId = id; } // MR 20/11/2026 to match hits of the same track
   G4int GetTrackId() { return fTrackId; }
 
+  // 11/12/2026 PDG code of the particle and origin of the track: 0 = primary, 2-5 = secondary born
+  // in the skin of SLTB2-5, 6 = secondary born in the pulsed magnet (see BeamFlagSD)
+  void SetPDG(G4int p) { fPDG = p; }
+  G4int GetPDG() { return fPDG; }
+  void SetOrigin(G4int o) { fOrigin = o; }
+  G4int GetOrigin() { return fOrigin; }
+
   void SetTime(G4double t) { fTime = t; };
   G4double GetTime() { return fTime; };
 
@@ -74,6 +81,8 @@ private:
 
   G4int         fChannelId;
   G4int         fTrackId; // MR 20/11/2026
+  G4int         fPDG = 0;    // 11/12/2026
+  G4int         fOrigin = 0; // 11/12/2026
   G4double      fTime;
   G4double      fEnergy;
   G4double      fTrackEnergy; //M. Raggi 2/04/2019 added track energy

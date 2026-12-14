@@ -17,6 +17,8 @@
 #include "HistoManager.hh"
 
 #include "BeamParameters.hh"
+#include "SteppingAction.hh"
+#include "G4RunManager.hh"
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
 //G4Run* RunAction::GenerateRun()
@@ -45,6 +47,10 @@ void RunAction::BeginOfRunAction(const G4Run* aRun)
 {
 
   G4cout << "### Run " << aRun->GetRunID() << " start." << G4endl;
+  // 14/12/2026 counters of the kill volumes and of flag 11 (see SteppingAction::PrintRunSummary)
+  SteppingAction* sa = dynamic_cast<SteppingAction*>(const_cast<G4UserSteppingAction*>(
+                         G4RunManager::GetRunManager()->GetUserSteppingAction()));
+  if (sa) sa->ResetRunCounters();
   RootIOManager::GetInstance()->NewRun(aRun->GetRunID());
   fHistoManager->book();
 
@@ -132,6 +138,9 @@ void RunAction::EndOfRunAction(const G4Run* aRun)
   // Print some summary info
   G4cout << "PadmeMCInfo - Run Number " << aRun->GetRunID() << G4endl;
   G4cout << "PadmeMCInfo - Total Events " << aRun->GetNumberOfEvent() << G4endl;
+  SteppingAction* sa = dynamic_cast<SteppingAction*>(const_cast<G4UserSteppingAction*>(
+                         G4RunManager::GetRunManager()->GetUserSteppingAction()));
+  if (sa) sa->PrintRunSummary(); // 14/12/2026
 
   //save histograms
   //

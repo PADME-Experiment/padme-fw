@@ -63,6 +63,12 @@ private:
   G4UIcmdWithADoubleAndUnit* fSetSLTB3Cmd;
   G4UIcmdWithADoubleAndUnit* fSetSLTB4Cmd;
   G4UIcmdWithADoubleAndUnit* fSetSLTB5Cmd;   //MR 20/03/23
+  G4UIcmdWithADoubleAndUnit* fSetSLTBSkinCmd; // 11/12/2026
+  G4UIcmdWithABool* fEnableBeamFlagSecondariesCmd; // 11/12/2026
+  G4UIcmdWithABool* fKillInWallPipeCmd;            // 14/12/2026
+  G4UIcmdWithABool* fKillInLinacPipeCmd;           // 14/12/2026
+  G4UIcmdWithABool* fECalEntryFlagCmd;             // 14/12/2026
+  G4UIcmdWithADoubleAndUnit* fECalEntryEminCmd;    // 14/12/2026
 
   G4UIcmdWithADouble* fBeamLineSetupCmd;
 

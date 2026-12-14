@@ -134,6 +134,8 @@ void EventAction::BeginOfEventAction(const G4Event*)
   myStepping->SetPhysProc(0);
   myStepping->ResetVolumeCache(); // MR 26/11/2026 see SteppingAction::VolumeFlags
   myStepping->ClearMylarBrem();   // MR 27/11/2026 see SteppingAction::GetMylarBremK
+  fECalEntryLines.clear();        // 14/12/2026 flag 11
+  fECalEntryPDGOrigin.clear();
 
   for(G4int i=0;i<ECalNCells;i++){Used[i]=0;}
   //for(G4int i=0;i<TrackerNRings;i++){UsedRing[i]=0;}
@@ -208,6 +210,7 @@ void EventAction::EndOfEventAction(const G4Event* evt)
   fFlag8Lines.clear(); // MR 20/11/2026
   fMylarLines.clear();
   fOtherFlagLines.clear(); // MR 23/11/2026
+  fTrackPDGOrigin.clear(); // 11/12/2026
 
   G4int nHC = 0;
   G4HCofThisEvent* LHC = evt->GetHCofThisEvent(); //list of Hit collections
@@ -242,6 +245,12 @@ void EventAction::EndOfEventAction(const G4Event* evt)
       AddLeadGlassHits((LeadGlassHitsCollection*)(LHC->GetHC(iHC)));
     }
   }
+  // 14/12/2026 flag 11 lines (ECal entries) collected during the tracking
+  for (auto& e : fECalEntryLines) {
+    auto& v = fOtherFlagLines[e.first];
+    v.insert(v.end(), e.second.begin(), e.second.end());
+  }
+  for (auto& e : fECalEntryPDGOrigin) fTrackPDGOrigin[e.first] = e.second;
   WriteBeamOutLines(event_id); // MR 20/11/2026 needs both Mylar and BeamFlag collections
 //PRINTOUT VERTICES  MCTruthManager* mct = MCTruthManager::GetInstance();
 //PRINTOUT VERTICES  if (mct->IsEnabled()) {
@@ -753,7 +762,23 @@ void EventAction::AddBeamFlagHits(BeamFlagHitsCollection* hcont)  //BeW readout 
   //  std::cout<<" N Beam flag hits "<<nHits<<std::endl;
   for (G4int h=0; h<nHits; h++) {
     BeamFlagHit * hit = (*hcont)[h]; //prende l'elemento h del vettore hit
-    if ( hit != 0 ) {
+    if ( hit != 0 && hit->GetOrigin() != 0 ) {
+      // 11/12/2026 secondary born in a collimator skin or in the pulsed magnet (see BeamFlagSD):
+      // only buffered for beam_output.txt, the sums and histograms below stay primaries only
+      if (fEnableBeamOut) {
+        G4double hTrE = hit->GetTrackEnergy();
+        G4ThreeVector mom(hit->GetPX()*hTrE,hit->GetPY()*hTrE,hit->GetPZ()*hTrE);
+        G4int NFlag = hit->GetChannelId();
+        BeamOutLine l = {hTrE, hit->GetTime(), FormatBeamOutLine(NFlag,mom,hit->GetLocalPosX(),hit->GetLocalPosY(),hit->GetLocalPosZ())};
+        if (NFlag == 8) {
+          if (fFlag8Lines.find(hit->GetTrackId()) == fFlag8Lines.end()) fFlag8Lines[hit->GetTrackId()] = l;
+        } else {
+          fOtherFlagLines[hit->GetTrackId()].push_back(l);
+        }
+        fTrackPDGOrigin[hit->GetTrackId()] = std::make_pair(hit->GetPDG(),hit->GetOrigin());
+      }
+    } else if ( hit != 0 ) {
+      if (fEnableBeamOut) fTrackPDGOrigin[hit->GetTrackId()] = std::make_pair(hit->GetPDG(),0); // 11/12/2026
       EFlag += hit->GetEdep(); //somma le energie su tutti gli hit di ogni cristalli
       XBeamFlag += hit->GetX();
       YBeamFlag += hit->GetY();
@@ -1238,6 +1263,18 @@ std::string EventAction::FormatBeamOutLine(G4int flag, const G4ThreeVector& mom,
   return s.str();
 }
 
+// 14/12/2026 flag 11: particle (primary or secondary) entering the ECal envelope from outside, with
+// Ekin above /Detector/BeamLine/ECalEntryEmin. Columns 2-7 as for the other flags (E*direction),
+// columns 8-10 are the GLOBAL position (mm) of the entry point; column 19 is the origin of the chain
+// (BeamLineGeometry::OriginCode of the volume where the primary interacted, 0 for primaries).
+void EventAction::AddECalEntryLine(G4int trackID, G4int pdg, G4int origin, G4double E, G4double t,
+                                   const G4ThreeVector& mom, const G4ThreeVector& pos)
+{
+  if (!fEnableBeamOut) return;
+  fECalEntryLines[trackID].push_back({E, t, FormatBeamOutLine(11,mom,pos.x(),pos.y(),pos.z())});
+  fECalEntryPDGOrigin[trackID] = std::make_pair(pdg,origin);
+}
+
 // MR 20/11/2026 write flag 8 and Mylar window (flag 0) lines only for primaries that crossed both
 // and whose energy changed by more than fFlag8MylarDEThr between the two
 // MR 23/11/2026 output grouped per track (ascending track ID): the 0/8 pair first, then the
@@ -1256,6 +1293,17 @@ std::string EventAction::FormatBeamOutLine(G4int flag, const G4ThreeVector& mom,
 // 30/11/2026 15th column kpulsed: kinetic energy (MeV) lost by that primary in the steel of the
 //    pulsed magnet, chamber and yoke (SteppingAction::GetPulsedMagLossK). These are the vertical
 //    halo positrons grazing the chamber walls at y = +-9 mm. It does not affect the 0/8 pair.
+// 11/12/2026 16th column skinmask: bit mask of the collimator skins crossed by that primary
+//    (1 = SLTB2, 2 = SLTB3, 4 = SLTB4, 8 = SLTB5, see SteppingAction::GetSLTBSkinMask); 17th column
+//    kskin: kinetic energy (MeV) it lost in those skins. They do not affect the 0/8 pair.
+// 11/12/2026 18th column pdg: PDG code of the particle; 19th column origin: 0 = primary,
+//    2-5 = secondary born in the skin of SLTB2-5, 6 = secondary born in the pulsed magnet,
+//    (14/12/2026) 7 = BeamLineInWallPipe, 8 = BeamLineInLinacPipe (only with their kill disabled),
+//    18 = BeamLineWallGapPipe.
+//    For flag 11 (ECal entry, see AddECalEntryLine) the origin is the chain origin, any code of
+//    BeamLineGeometry::OriginCode (1-27).
+//    Secondaries are written only with /Detector/BeamLine/BeamFlagSecondaries true (default);
+//    columns 13-17 are filled for primaries only (0 for secondaries).
 void EventAction::WriteBeamOutLines(G4int eventID)
 {
   if (!fEnableBeamOut) return;
@@ -1276,9 +1324,15 @@ void EventAction::WriteBeamOutLines(G4int eventID)
     G4double kbrem = myStepping->GetMylarBremK(tid);
     G4double kioni = myStepping->GetMylarIoniK(tid); // MR 27/11/2026
     G4double kpulsed = myStepping->GetPulsedMagLossK(tid); // 30/11/2026
+    G4int skinmask = myStepping->GetSLTBSkinMask(tid);     // 11/12/2026
+    G4double kskin = myStepping->GetSLTBSkinLossK(tid);    // 11/12/2026
+    G4int pdg = 0, origin = 0;                             // 11/12/2026
+    auto po = fTrackPDGOrigin.find(tid);
+    if (po != fTrackPDGOrigin.end()) { pdg = po->second.first; origin = po->second.second; }
     std::ostringstream ids;
     ids << " " << eventID << " " << tid << " " << kbrem/CLHEP::MeV << " " << kioni/CLHEP::MeV
-        << " " << kpulsed/CLHEP::MeV << "\n";
+        << " " << kpulsed/CLHEP::MeV << " " << skinmask << " " << kskin/CLHEP::MeV
+        << " " << pdg << " " << origin << "\n";
     const std::string tail = ids.str();
 
     if (kbrem > fMylarBremKThr || kioni > fMylarIoniKThr) {

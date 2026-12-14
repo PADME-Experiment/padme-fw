@@ -65,6 +65,44 @@ BeamLineMessenger::BeamLineMessenger(BeamLineStructure* blstruc)
   fEnableBeamFlagCmd->SetDefaultValue(true);
   fEnableBeamFlagCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
+  // 11/12/2026 secondaries in the beam flags
+  fEnableBeamFlagSecondariesCmd = new G4UIcmdWithABool("/Detector/BeamLine/BeamFlagSecondaries",this);
+  fEnableBeamFlagSecondariesCmd->SetGuidance("Enable (true, default) or disable (false) the recording in beam_output.txt");
+  fEnableBeamFlagSecondariesCmd->SetGuidance("of the secondaries born in the skins of SLTB2-5 and in the pulsed magnet.");
+  fEnableBeamFlagSecondariesCmd->SetParameterName("BFS",true);
+  fEnableBeamFlagSecondariesCmd->SetDefaultValue(true);
+  fEnableBeamFlagSecondariesCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  // 14/12/2026 stop and kill in the pipes inside and before the LINAC wall
+  fKillInWallPipeCmd = new G4UIcmdWithABool("/Detector/BeamLine/KillInWallPipe",this);
+  fKillInWallPipeCmd->SetGuidance("Enable (true, default) or disable (false) the stop and kill of the tracks");
+  fKillInWallPipeCmd->SetGuidance("entering the steel pipe inside the LINAC wall (BeamLineInWallPipe).");
+  fKillInWallPipeCmd->SetParameterName("KWP",true);
+  fKillInWallPipeCmd->SetDefaultValue(true);
+  fKillInWallPipeCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fKillInLinacPipeCmd = new G4UIcmdWithABool("/Detector/BeamLine/KillInLinacPipe",this);
+  fKillInLinacPipeCmd->SetGuidance("Enable (true, default) or disable (false) the stop and kill of the tracks");
+  fKillInLinacPipeCmd->SetGuidance("entering the steel pipe from the LINAC wall to the Mylar window (BeamLineInLinacPipe).");
+  fKillInLinacPipeCmd->SetParameterName("KLP",true);
+  fKillInLinacPipeCmd->SetDefaultValue(true);
+  fKillInLinacPipeCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  // 14/12/2026 flag 11: particles entering the ECal
+  fECalEntryFlagCmd = new G4UIcmdWithABool("/Detector/BeamLine/ECalEntryFlag",this);
+  fECalEntryFlagCmd->SetGuidance("Enable (true, default) or disable (false) flag 11 in beam_output.txt: every particle");
+  fECalEntryFlagCmd->SetGuidance("entering the ECal from outside, with the origin of its chain (column 19).");
+  fECalEntryFlagCmd->SetParameterName("ECF",true);
+  fECalEntryFlagCmd->SetDefaultValue(true);
+  fECalEntryFlagCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  fECalEntryEminCmd = new G4UIcmdWithADoubleAndUnit("/Detector/BeamLine/ECalEntryEmin",this);
+  fECalEntryEminCmd->SetGuidance("Minimum kinetic energy of the particles written with flag 11 (default 1 MeV).");
+  fECalEntryEminCmd->SetParameterName("ECE",false);
+  fECalEntryEminCmd->SetDefaultUnit("MeV");
+  fECalEntryEminCmd->SetRange("ECE >= 0.");
+  fECalEntryEminCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
   fSetDHSTB002MagneticFieldYCmd = new G4UIcmdWithADoubleAndUnit("/Detector/BeamLine/DHSTB002_FieldY",this);
   fSetDHSTB002MagneticFieldYCmd->SetGuidance("Set vertical component of magnetic field inside DHSTB002.");
   fSetDHSTB002MagneticFieldYCmd->SetParameterName("DFY",false);
@@ -118,6 +156,16 @@ BeamLineMessenger::BeamLineMessenger(BeamLineStructure* blstruc)
   fSetSLTB5Cmd->SetDefaultUnit("mm");
   fSetSLTB5Cmd->SetRange("DFY >=0. && DFY < 50.");
   fSetSLTB5Cmd->AvailableForStates(G4State_PreInit,G4State_Idle);
+
+  // 11/12/2026 skin of the collimators SLTB2-5
+  fSetSLTBSkinCmd = new G4UIcmdWithADoubleAndUnit("/Detector/BeamLine/SLTBSkinThickness",this);
+  fSetSLTBSkinCmd->SetGuidance("Thickness of the skin of the collimators SLTB2-5 along the faces of the slit:");
+  fSetSLTBSkinCmd->SetGuidance("tracks are not killed there and are flagged in beam_output.txt.");
+  fSetSLTBSkinCmd->SetGuidance("Negative (default): one radiation length of G4_W. Zero: no skin.");
+  fSetSLTBSkinCmd->SetParameterName("SKT",false);
+  fSetSLTBSkinCmd->SetDefaultUnit("mm");
+  fSetSLTBSkinCmd->SetRange("SKT < 30.");
+  fSetSLTBSkinCmd->AvailableForStates(G4State_PreInit,G4State_Idle);
 
   fEnableQuadrupolesCmd = new G4UIcmdWithABool("/Detector/BeamLine/EnableQuadrupoles",this);
   fEnableQuadrupolesCmd->SetGuidance("Enable (true) or disable (false) positioning of Quadrupoles Q1-Q4.");
@@ -187,6 +235,12 @@ BeamLineMessenger::~BeamLineMessenger()
   delete fEnableBeamFlagCmd;
   delete fSetDHSTB002MagneticFieldYCmd;
   delete fSetWindowThicknessCmd;
+  delete fSetSLTBSkinCmd; // 11/12/2026
+  delete fEnableBeamFlagSecondariesCmd; // 11/12/2026
+  delete fKillInWallPipeCmd;   // 14/12/2026
+  delete fKillInLinacPipeCmd;  // 14/12/2026
+  delete fECalEntryFlagCmd;    // 14/12/2026
+  delete fECalEntryEminCmd;    // 14/12/2026
   delete fBeamLineDir;
   //delete fBeamLineSetupCmd;
 
@@ -218,6 +272,21 @@ void BeamLineMessenger::SetNewValue(G4UIcommand* cmd, G4String par)
       fBeamLineGeometry->DisableBeamFlag();
     }
   }
+  else if ( cmd == fEnableBeamFlagSecondariesCmd ) { // 11/12/2026
+    if (fEnableBeamFlagSecondariesCmd->GetNewBoolValue(par)) {
+      fBeamLineGeometry->EnableBeamFlagSecondaries();
+    } else {
+      fBeamLineGeometry->DisableBeamFlagSecondaries();
+    }
+  }
+  else if ( cmd == fKillInWallPipeCmd )  // 14/12/2026
+    fBeamLineGeometry->SetKillInWallPipe(fKillInWallPipeCmd->GetNewBoolValue(par));
+  else if ( cmd == fKillInLinacPipeCmd ) // 14/12/2026
+    fBeamLineGeometry->SetKillInLinacPipe(fKillInLinacPipeCmd->GetNewBoolValue(par));
+  else if ( cmd == fECalEntryFlagCmd )   // 14/12/2026
+    fBeamLineGeometry->SetECalEntryFlag(fECalEntryFlagCmd->GetNewBoolValue(par));
+  else if ( cmd == fECalEntryEminCmd )   // 14/12/2026
+    fBeamLineGeometry->SetECalEntryEmin(fECalEntryEminCmd->GetNewDoubleValue(par));
   else if ( cmd == fSetDHSTB001MagneticFieldYCmd )
     fBeamLineGeometry->SetDHSTB001MagneticFieldY(fSetDHSTB001MagneticFieldYCmd->GetNewDoubleValue(par));
   
@@ -277,6 +346,10 @@ void BeamLineMessenger::SetNewValue(G4UIcommand* cmd, G4String par)
   // Set SLTB5 Aperture
   else if ( cmd == fSetSLTB5Cmd )
     fBeamLineGeometry->SetSLTB5Aperture(fSetSLTB5Cmd->GetNewDoubleValue(par));
+
+  // Set skin thickness of the collimators (11/12/2026)
+  else if ( cmd == fSetSLTBSkinCmd )
+    fBeamLineGeometry->SetSLTBSkinThickness(fSetSLTBSkinCmd->GetNewDoubleValue(par));
 
 }
 

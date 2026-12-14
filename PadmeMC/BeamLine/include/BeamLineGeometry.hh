@@ -13,7 +13,11 @@
 #include "G4ThreeVector.hh"
 #include "G4SystemOfUnits.hh"
 
+#include <unordered_map>
+
 #define CHAMBERGEOMETRY_N_PORTHOLES 8
+
+class G4LogicalVolume;
 
 class BeamLineGeometry
 {
@@ -48,6 +52,41 @@ public:
   void EnableBeamFlag()  { fBeamFlagEnable = true; }
   void DisableBeamFlag() { fBeamFlagEnable = false; }
   G4bool BeamFlagIsEnabled() { return fBeamFlagEnable; } // M. Raggi 28/08/2019
+
+  // 11/12/2026 also record in the beam flags the secondaries born in the skins of the collimators
+  // SLTB2-5 and in the pulsed magnet (see BeamFlagSD); written in beam_output.txt only
+  void EnableBeamFlagSecondaries()  { fBeamFlagSecondaries = true; }
+  void DisableBeamFlagSecondaries() { fBeamFlagSecondaries = false; }
+  G4bool BeamFlagSecondariesAreEnabled() { return fBeamFlagSecondaries; }
+
+  // 14/12/2026 stop and kill on entry in the steel pipes inside the LINAC wall ("BeamLineInWallPipe")
+  // and from the wall to the Mylar window ("BeamLineInLinacPipe"): enabled by default (as before).
+  // Disabled, the tracks are followed there (showers) and their secondaries get origin 7 / 8.
+  void SetKillInWallPipe(G4bool v)  { fKillInWallPipe = v; }
+  G4bool KillInWallPipeIsEnabled()  { return fKillInWallPipe; }
+  void SetKillInLinacPipe(G4bool v) { fKillInLinacPipe = v; }
+  G4bool KillInLinacPipeIsEnabled() { return fKillInLinacPipe; }
+
+  // 14/12/2026 flag 11 in beam_output.txt: every particle (primary or secondary) entering the ECal
+  // envelope from outside with kinetic energy above fECalEntryEmin (see SteppingAction)
+  void SetECalEntryFlag(G4bool v)   { fECalEntryFlag = v; }
+  G4bool ECalEntryFlagIsEnabled()   { return fECalEntryFlag; }
+  void SetECalEntryEmin(G4double e) { fECalEntryEmin = e; }
+  G4double GetECalEntryEmin()       { return fECalEntryEmin; }
+
+  // 14/12/2026 origin code of a track from the logical volume (and position, for the volumes shared
+  // by DHSTB001 and DHSTB002) of its production vertex. Codes:
+  //   1 other / unknown, 2-5 skin of SLTB2-5, 6 pulsed magnet, 7 BeamLineInWallPipe,
+  //   8 BeamLineInLinacPipe, 9 LINAC wall, 10 BeamLineDHSTB002toWallPipe, 11 DHSTB002 (yoke, pipes,
+  //   flanges, field volume), 12 DHSTB001 (same, and BeamLineDHSTB001_Pipe), 13 Mylar window and flange,
+  //   14 quadrupoles and support, 15 beam flags, 16 bulk of the collimators SLTB2-5,
+  //   17 pipes from DHSTB002 to the chamber (cross, bellows, DN60 junction, JunctionPipe and flanges),
+  //   18 BeamLineWallGapPipe (pipe added 14/12/2026 between BeamLineDHSTB002toWallPipe and the wall),
+  //   20 target, 21 vacuum chamber (walls, portholes caps, ECal window and flange), 22 PADME dipole
+  //   (yoke, coils, slabs, neoprene), 23 MM and TMM, 24 ECal, 25 other detectors, 26 world (vacuum), 27 LeadGlass.
+  //   0 is reserved for the primaries.
+  G4int OriginCode(const G4LogicalVolume* lv, const G4ThreeVector& vertex);
+  void ResetOriginCache() { fOriginCache.clear(); }
 
   G4String fBeWSensitiveDetectorName; 
   G4String fMylarWSensitiveDetectorName; 
@@ -104,6 +143,12 @@ public:
 
   void SetSLTB5Aperture(G4double g) { fSLTB5Aperture = g; }
   G4double GetSLTB5Aperture() { return fSLTB5Aperture; }
+
+  // 11/12/2026 skin of the collimators SLTB2-5: layer of tungsten along the faces of the slit
+  // in which tracks are NOT killed (see SteppingAction). Negative value (default) = one radiation
+  // length of G4_W, computed when the geometry is built. Zero disables the skin.
+  void SetSLTBSkinThickness(G4double g) { fSLTBSkinThickness = g; }
+  G4double GetSLTBSkinThickness() { return fSLTBSkinThickness; }
 
   //setup line configuration M. Raggi 06/2020
   //void SetBeamLineSetup(G4double g) { fBeamLineSetup = g; }
@@ -268,6 +313,13 @@ private:
   G4bool fBeWindowEnable;
   G4bool fMylarWindowEnable;
   G4bool fBeamFlagEnable;
+  G4bool fBeamFlagSecondaries; // 11/12/2026
+  G4bool fKillInWallPipe;      // 14/12/2026
+  G4bool fKillInLinacPipe;     // 14/12/2026
+  G4bool fECalEntryFlag;       // 14/12/2026
+  G4double fECalEntryEmin;     // 14/12/2026
+  std::unordered_map<const G4LogicalVolume*,G4int> fOriginCache; // 14/12/2026 -1: depends on position
+  G4int OriginCodeFromName(const G4String& name);
 
   // Magnetic field
   G4double fDHSTB002MagneticFieldY;
@@ -283,6 +335,7 @@ private:
   G4double fQ4MagneticFieldGrad;
 
   G4double fSLTB5Aperture;
+  G4double fSLTBSkinThickness; // 11/12/2026
   G4double fSLTB4Aperture;
   G4double fSLTB3Aperture;
   G4double fSLTB2Aperture;

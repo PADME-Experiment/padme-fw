@@ -217,6 +217,7 @@ void ChamberGeometry::UpdateDerivedMeasures()
     fCPZPosZ = -732.47*mm;  //Z directed cross arm
     fCPXPosZ = -732.47*mm; //X directed cross arm
     fJunLength = 295*mm;
+    fJunThick = 2.*mm; // 15/12/2026 DN100 tube + bellows: ~2 mm wall (OD ~104 mm), was 1 cm
     fJunBackFacePosZ =fCPZPosZ-0.5*fCPZLength;
     fJunFrontFacePosZ=fJunBackFacePosZ-fJunLength; 
     fJunPosZ = 0.5*(fJunBackFacePosZ+fJunFrontFacePosZ);
@@ -230,6 +231,7 @@ void ChamberGeometry::UpdateDerivedMeasures()
     fBTFJunPosZ = fCPZPosZ-0.5*fCPZLength-0.5*fBTFJunLength;
     fJunLength = fJunBackFacePosZ-fJunFrontFacePosZ;
     fJunPosZ = 0.5*(fJunBackFacePosZ+fJunFrontFacePosZ);
+    fJunThick = 1.*cm;
   }
 }
 

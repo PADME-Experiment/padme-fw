@@ -221,18 +221,59 @@ void ChamberGeometry::UpdateDerivedMeasures()
     fJunBackFacePosZ =fCPZPosZ-0.5*fCPZLength;
     fJunFrontFacePosZ=fJunBackFacePosZ-fJunLength; 
     fJunPosZ = 0.5*(fJunBackFacePosZ+fJunFrontFacePosZ);
-    fBTFJunPosZ = fJunFrontFacePosZ-0.5*fBTFJunLength;;
-    //    fBTFJunPosZ = fJunFrontFacePosZ+0.5*fBTFJunLength;;
+
+    // 16/12/2026 DN63CF -> DN100CF adapter from drawing BTF-030-02-00 (INFN-LNF, 17/01/2023):
+    // DN60 tube OD 60.3 ID 56.3 through the whole length (73 mm), DN63CF flange OD 113.5 thick 17.4,
+    // rotatable DN100CF flange OD 151.6 thick 19.8, 35.8 mm of bare tube between the two flanges
+    fBTFJunRIn = 0.5*56.3*mm;
+    fBTFJunROut = 0.5*60.3*mm;
+    fBTFJunLength = 73.*mm;
+    fBTFJunFFlgROut = 0.5*151.6*mm; // DN100CF towards the cross
+    fBTFJunFFlgThick = 19.8*mm;
+    fBTFJunBFlgROut = 0.5*113.5*mm; // DN63CF towards DHSTB002
+    fBTFJunBFlgThick = 17.4*mm;
+    fBTFJunPosZ = fJunFrontFacePosZ-0.5*fBTFJunLength;
+
+    // 16/12/2026 the pipe towards DHSTB002 is extended by the 40 mm the adapter is shorter than
+    // the 2019 junction (113 mm), so that its upstream end stays where it was
+    fBellowLength = 190.*mm;
   }else{
     fCPZPosZ = -1028*mm;  //Z directed cross arm
     fCPXPosZ = -1028*mm; //X directed cross arm
     fJunFrontFacePosZ = fCPZPosZ+0.5*fCPZLength;
     fJunBackFacePosZ = -56.2*cm; // From vacuum chamber technical drawing
-    fBTFJunPosZ = fCPZPosZ-0.5*fCPZLength-0.5*fBTFJunLength;
     fJunLength = fJunBackFacePosZ-fJunFrontFacePosZ;
     fJunPosZ = 0.5*(fJunBackFacePosZ+fJunFrontFacePosZ);
     fJunThick = 1.*cm;
+
+    // Junction between cross and BTF pipes as in the constructor (2019 drawings)
+    fBTFJunRIn = 31.5*mm;
+    fBTFJunROut = 35.*mm;
+    fBTFJunLength = 113.*mm;
+    fBTFJunFFlgROut = fJunFlangeR;
+    fBTFJunFFlgThick = fJunFlangeThick;
+    fBTFJunBFlgROut = 56.75*mm;
+    fBTFJunBFlgThick = 17.5*mm;
+    fBTFJunPosZ = fCPZPosZ-0.5*fCPZLength-0.5*fBTFJunLength;
+
+    fBellowLength = 150.*mm;
   }
+
+  // 16/12/2026 positions derived from the junction: before they were computed only in the constructor
+  fBTFJunFFlgRIn = fBTFJunROut;
+  fBTFJunFFlgPosZ = fBTFJunPosZ+0.5*fBTFJunLength-0.5*fBTFJunFFlgThick;
+  fBTFJunBFlgRIn = fBTFJunROut;
+  fBTFJunBFlgPosZ = fBTFJunPosZ-0.5*fBTFJunLength+0.5*fBTFJunBFlgThick;
+
+  fBellowPosZ = fBTFJunPosZ-0.5*fBTFJunLength-0.5*fBellowLength;
+  fBellowFFlgRIn = fBellowROut;
+  fBellowFFlgROut = fBTFJunBFlgROut;
+  fBellowFFlgThick = fBTFJunBFlgThick;
+  fBellowFFlgPosZ = fBellowPosZ+0.5*fBellowLength-0.5*fBellowFFlgThick;
+  fBellowBFlgRIn = fBellowROut;
+  fBellowBFlgROut = fBellowFFlgROut;
+  fBellowBFlgThick = fBellowFFlgThick;
+  fBellowBFlgPosZ = fBellowPosZ-0.5*fBellowLength+0.5*fBellowBFlgThick;
 }
 
 void ChamberGeometry::SetDetectorSetup(G4int setup)

@@ -51,6 +51,8 @@
 //   type  input file type: "losspulsed" (default) or e.g. "collimators"
 //   isoComponents  comma-separated components cleaned of isolated events ("" = none)
 //   isoCut         isolation threshold, in units of the median nearest-neighbour distance
+//   file           optional: name of one input file in dir (any name, with the energy as
+//                  _<E>_ in it); the directory is then not scanned
 //
 // Output (in dir; <sfx> is empty for type "losspulsed", "_<type>" otherwise):
 //   bkgParam_E<E>MeV_flag<flag><sfx>.txt   parametrization (read by BeamBkgSampler.h)
@@ -65,6 +67,7 @@
 #include <TStyle.h>
 #include <TROOT.h>
 #include <TSystemDirectory.h>
+#include <TSystem.h>
 #include <TList.h>
 #include <TPRegexp.h>
 #include <TObjArray.h>
@@ -228,7 +231,7 @@ void WriteParamFile(const TString& fname, double E, int flag, double z, Long64_t
 
 void analyzeBkgComponents(const char* dir = ".", int flag = 3, int kNN = 15, double bw = 1.1,
                           const char* type = "losspulsed", const char* isoComponents = "collim1",
-                          double isoCut = 6.)
+                          double isoCut = 6., const char* file = "")
 {
    using namespace bkg;
    gStyle->SetOptStat(0);
@@ -240,8 +243,15 @@ void analyzeBkgComponents(const char* dir = ".", int flag = 3, int kNN = 15, dou
    gStyle->SetPaperSize(28., 20.);
 
    std::vector<std::pair<double, TString>> files;
+   if (file && file[0]) {
+      // a single input file given explicitly: any name, energy still read from it
+      TString n = gSystem->BaseName(file);
+      double e = EnergyFromName(n);
+      if (e < 0) { std::cerr << "No energy (_NNN.d_) in the file name " << n << std::endl; return; }
+      files.push_back({e, TString(dir) + "/" + n});
+   }
    TSystemDirectory sd("d", dir);
-   TList* l = sd.GetListOfFiles();
+   TList* l = files.empty() ? sd.GetListOfFiles() : new TList;
    if (!l) { std::cerr << "Cannot read directory " << dir << std::endl; return; }
    TIter next(l);
    while (auto* f = (TSystemFile*)next()) {

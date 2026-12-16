@@ -991,16 +991,26 @@ void BeamGenerator::CreateFinalStateBabayaga(G4double decayLength)
 
   // Skipping first iline events
   G4int& ievt = fBabayagaFile.nRead; // MR 26/11/2026 continue from the event reached at the previous call
-  while (!infile.eof() && ievt <= iline) {
-    getline(infile,Line);
-    TString tLine(Line);
-    if ( tLine.BeginsWith(" # EVENT N.") ){
-      ievt++; // We found a new event: count it
-      //std::cout<<" I'm at evt: "<<ievt<<"  "<<Line<<std::endl;
+  // ED 15/12/2026 at the end of the file restart from its first event (at most once per call,
+  // so that a file without events does not loop forever)
+  for (G4int pass = 0; pass < 2; pass++) {
+    while (ievt <= iline && getline(infile,Line)) {
+      TString tLine(Line);
+      if ( tLine.BeginsWith(" # EVENT N.") ){
+        ievt++; // We found a new event: count it
+        //std::cout<<" I'm at evt: "<<ievt<<"  "<<Line<<std::endl;
+      }
     }
+    if (ievt == iline + 1 || pass == 1) break;
+    G4cout << "BeamGenerator::CreateFinalStateBabayaga - WARNING - Reached end of " << fileBabayaga
+           << " after " << iline << " events: restarting from the first event" << G4endl;
+    infile.clear();
+    infile.seekg(0);
+    ievt = 0;
+    iline = 0;
   }
   if (ievt != iline +1) {
-    G4cout << "BeamGenerator::CreateFinalStateBabayaga - WARNING - Reached end of Babayaga decays input file" << G4endl;
+    G4cout << "BeamGenerator::CreateFinalStateBabayaga - WARNING - No events found in Babayaga input file " << fileBabayaga << G4endl;
     return;
   }
 

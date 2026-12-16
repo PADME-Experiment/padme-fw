@@ -343,7 +343,8 @@ void ChamberStructure::CreateBTFJunction() //M. Raggi 20/03/2019
   G4Tubs* solidDN60Jun = new G4Tubs("DN60JunPipe",DN60RIn,DN60ROut,DN60Len*0.5,0.*deg,360.*deg);
   G4LogicalVolume* logicalDN60Jun = new G4LogicalVolume(solidDN60Jun,G4Material::GetMaterial("G4_STAINLESS-STEEL"),"DN60JunPipe",0,0,0);
   logicalDN60Jun->SetVisAttributes(steelVisAttr);
-  new G4PVPlacement(0,G4ThreeVector(0.,0.,DN60PosZ),logicalDN60Jun,"DN60JunPipe",fMotherVolume,false,0,true);
+  // 16/12/2026 not placed: same solid and position as DN60BTFJun above (coincident volumes)
+  //new G4PVPlacement(0,G4ThreeVector(0.,0.,DN60PosZ),logicalDN60Jun,"DN60JunPipe",fMotherVolume,false,0,true);
 
   // Create DN100 adapter. This is a flange with outer radius equal to that of the flanges on the cross
   // and inner radius corresponding to the outer radius of the DN60 pipe

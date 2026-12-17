@@ -8,6 +8,7 @@
 #include "MCTruthRootIO.hh"
 
 #include <sstream>
+#include <vector>
 
 #include "G4Event.hh"
 #include "G4UnitsTable.hh"
@@ -91,10 +92,35 @@ void MCTruthRootIO::SaveEvent(const G4Event* eventG4)
   if (fManager->IsEnabled()) {
     //printf("MCTruthRootIO - Checking MCTruthManager\n");
     fEvent->SetEventWeight(fManager->GetEventWeight());
-    for(G4int v=0; v<fManager->GetNVertices(); v++) {
+
+    // Vertices of beam-background primaries are written only if at least one AtECal vertex
+    // points to them. Vertices are then renumbered: newIndex[v] = position in the output (-1 = dropped)
+    G4int nVtx = fManager->GetNVertices();
+    std::vector<G4bool> hasAtECal(nVtx,false);
+    for(G4int v=0; v<nVtx; v++) {
+      G4int parent = fManager->Vertex(v)->GetParentVertex();
+      if (parent>=0 && parent<nVtx) hasAtECal[parent] = true;
+    }
+    std::vector<G4int> newIndex(nVtx,-1);
+    G4int nKept = 0;
+    for(G4int v=0; v<nVtx; v++) {
+      if (fManager->Vertex(v)->IsBackground() && !hasAtECal[v]) continue;
+      newIndex[v] = nKept++;
+    }
+
+    for(G4int v=0; v<nVtx; v++) {
+      if (newIndex[v]<0) continue;
       MCTruthVertex* vtx = fManager->Vertex(v);
       TMCVertex* tvtx = fEvent->AddVertex();
-      tvtx->SetProcess(vtx->GetProcess());
+      // AtECal vertex names carry the index of the parent vertex ("_VtxID_<n>_"): update it to the output numbering
+      G4String process = vtx->GetProcess();
+      G4int parent = vtx->GetParentVertex();
+      if (parent>=0 && parent<nVtx && newIndex[parent]!=parent) {
+	G4String oldTag = "_VtxID_"+std::to_string(parent)+"_";
+	size_t pos = process.find(oldTag);
+	if (pos != std::string::npos) process.replace(pos,oldTag.size(),"_VtxID_"+std::to_string(newIndex[parent])+"_");
+      }
+      tvtx->SetProcess(process);
       tvtx->SetPosition(TVector3(vtx->GetPosX(),vtx->GetPosY(),vtx->GetPosZ()));
       tvtx->SetTime(vtx->GetTime());
       //G4cout << "MCTruthRootIO - Vertex " << tvtx->GetProcess() << " Time " << tvtx->GetTime() << " Position " << vtx->GetPosition() << G4endl;

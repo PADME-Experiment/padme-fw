@@ -37,6 +37,14 @@ public:
   void SetTime(G4double t) { fTime = t; };
   G4double GetTime() { return fTime; };
 
+  // true for the vertex of a beam-background primary (filtered at output if no AtECal vertex points to it)
+  void SetBackground(G4bool b) { fIsBackground = b; }
+  G4bool IsBackground() { return fIsBackground; }
+
+  // for AtECal vertices: index of the vertex the incoming particle comes from (-1 if none)
+  void SetParentVertex(G4int i) { fParentVertex = i; }
+  G4int GetParentVertex() { return fParentVertex; }
+
   G4int GetNParticlesIn() { return fParticleIn.size(); }
   MCTruthParticle* AddParticleIn(G4int,G4double,G4ThreeVector);
   MCTruthParticle* ParticleIn(G4int);
@@ -52,6 +60,8 @@ private:
   G4String      fProcess;
   G4ThreeVector fPosition;
   G4double      fTime;
+  G4bool        fIsBackground;
+  G4int         fParentVertex;
   std::vector<MCTruthParticle*> fParticleIn;
   std::vector<MCTruthParticle*> fParticleOut;
 

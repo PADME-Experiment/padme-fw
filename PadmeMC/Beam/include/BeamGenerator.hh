@@ -34,6 +34,7 @@ struct BeamPrimaryPositron
   G4double      P;   // Positron momentum magnitude
   G4ThreeVector p;   // Positron momentum vector
   G4ThreeVector dir; // Positron direction (unit of momentum vector)
+  G4int bkgType = 0; // BeamBkgType of the positron (from beam input file), 0 = beam
 };
 
 // MR 26/11/2026 input file of a file-based generator (2gamma, 3gamma, BhaBha, Babayaga).

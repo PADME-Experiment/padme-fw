@@ -91,6 +91,7 @@ StackingAction::ClassifyNewTrack(const G4Track* track)
     G4double parentenergytrack = 0;
     int ifound = -1;
     int caseid = -1;
+    G4bool isBackground = false;
 
     // check if this G4Track is a primary track from bby, bbygg, bhabha, if so store it in a map
 
@@ -103,6 +104,7 @@ StackingAction::ClassifyNewTrack(const G4Track* track)
 	  processId = info->GetProcessID();
 	  parentmomtrack = info->GetParentMomentum();
 	  parentenergytrack = info->GetParentEnergy();
+	  isBackground = info->IsBackground();
 	  caseid = 0;
 	}
       }
@@ -157,7 +159,8 @@ StackingAction::ClassifyNewTrack(const G4Track* track)
     // check if this vertex already exists in MCTruthManager
 
     if (caseid != -1) {
-      G4int nvtx = mctm->GetNVertices();
+      // beam-background primaries always get their own vertex (one per primary): skip the search
+      G4int nvtx = isBackground ? 0 : mctm->GetNVertices();
       for (int i=0; i<nvtx; i++) {
 	MCTruthVertex* vtx = mctm->Vertex(i);
 	int nparticlesIn = vtx->GetNParticlesIn();
@@ -180,6 +183,7 @@ StackingAction::ClassifyNewTrack(const G4Track* track)
       }
       else { // create a new vertex
 	MCTruthVertex* newvtx = mctm->AddVertex(processId,postrack,timetrack);
+	newvtx->SetBackground(isBackground);
 	newvtx->AddParticleIn(G4ParticleTable::GetParticleTable()->FindParticle("e+")->GetPDGEncoding(),parentenergytrack,parentmomtrack);
 	newvtx->AddParticleOut(track->GetDefinition()->GetPDGEncoding(),track->GetTotalEnergy(),track->GetMomentum());
 	// store G4TrackID in the map as connected to the new vertex as first secondary 

@@ -470,6 +470,7 @@ void SteppingAction::UserSteppingAction(const G4Step* step)
 	  //	    track->GetDefinition()->GetPDGEncoding() << " Energy = " << track->GetTotalEnergy() << " old nvtx = " << fMCTruthManager->GetNVertices();
 	  // vertex position = track position
 	  MCTruthVertex* newvtx = fMCTruthManager->AddVertex(processName,track->GetPosition(),track->GetGlobalTime());
+	  newvtx->SetParentVertex(oldvtxid);
 	  // particleIn momentum is the momentumOut of the vtx matched
 	  //G4cout << " new nvtx " << fMCTruthManager->GetNVertices() << G4endl;
 	  newvtx->AddParticleIn(oldparticle->GetPDGCode(),oldparticle->GetEnergy(),oldparticle->GetMomentum());

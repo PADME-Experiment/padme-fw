@@ -231,6 +231,18 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
     // Create e+ primary particle with generated four-momentum
     G4PrimaryParticle* positron = new G4PrimaryParticle(G4ParticleTable::GetParticleTable()->FindParticle("e+"),
 							fPositron.p.x(),fPositron.p.y(),fPositron.p.z(),fPositron.E);
+    // Tag beam-background positrons: StackingAction creates a MCTruth vertex for them,
+    // which is written only if the positron (or a daughter) reaches the ECal
+    if (fMCTruthMgr->IsEnabled() && fPositron.bkgType != kBeamBkgNone) {
+      G4String bkgName;
+      switch (fPositron.bkgType) {
+      case kBeamBkgBrem:   bkgName = "BeamBkgBrem";   break;
+      case kBeamBkgEIoni:  bkgName = "BeamBkgEIoni";  break;
+      case kBeamBkgPulsed: bkgName = "BeamBkgPulsed"; break;
+      default:             bkgName = "BeamBkg"+std::to_string(fPositron.bkgType); break;
+      }
+      positron->SetUserInformation(new MyParticleInfo(bkgName,fPositron.p,fPositron.E,true));
+    }
     // Create primary vertex at generated position/time
     G4PrimaryVertex* vtx = new G4PrimaryVertex(G4ThreeVector(fPositron.pos.x(),fPositron.pos.y(),fPositron.pos.z()),fPositron.t);
     vtx->SetPrimary(positron);
@@ -266,6 +278,8 @@ void BeamGenerator::GeneratePrimaryPositron()
   BeamParameters* bpar = BeamParameters::GetInstance();
 
   // Generate a primary e+ with right time/energy/position/direction
+
+  fPositron.bkgType = kBeamBkgNone;
 
   // Get mass of positron
   fPositron.m = G4ParticleTable::GetParticleTable()->FindParticle("e+")->GetPDGMass(); // Mass
@@ -312,6 +326,7 @@ void BeamGenerator::GeneratePrimaryPositron()
     fPositron.P   = part.mom.mag();
     fPositron.dir = part.mom.unit();
     fPositron.E   = sqrt(fPositron.P*fPositron.P+fPositron.m*fPositron.m);
+    fPositron.bkgType = part.bkgType;
     return;
   }
 

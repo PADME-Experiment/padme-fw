@@ -13,6 +13,8 @@
 
 #include "TFile.h"
 #include "TTree.h"
+#include "TLeaf.h"
+#include "TBranch.h"
 
 #include <cstdlib>
 
@@ -24,13 +26,14 @@ BeamFileReader* BeamFileReader::GetInstance()
   return fInstance;
 }
 
-static const char* kBkgName[4] = {"beam","brem","eIoni","pulsed"};
+// Names of the BeamBkgType components, as in the parameter files of analyzeBkgComponents.C
+static const char* kBkgName[kBeamBkgNTypes] = {"beam","brem","eIoni","pulsed","collim1","collimOther"};
 
 BeamFileReader::BeamFileReader()
  : fLoaded(false), fPOTLoaded(false), fIndex(0), fNRecycles(0),
    fBkgMode(kBkgOff), fBkgSampler(0), fNBkgFail(0)
 {
-  for (G4int i=0; i<4; i++) { fBkgComp[i] = -1; fNBkgGen[i] = 0; }
+  for (G4int i=0; i<kBeamBkgNTypes; i++) { fBkgComp[i] = -1; fNBkgGen[i] = 0; }
 }
 
 BeamFileReader::~BeamFileReader()
@@ -62,13 +65,20 @@ void BeamFileReader::LoadBkgParam(G4int flag)
            << " but /beam/input_file_flag is " << flag << G4endl;
     exit(1);
   }
-  for (G4int t=1; t<4; t++) {
+  // brem, eIoni and pulsed are always required; collim1 and collimOther only if the
+  // TTree has entries of those components (checked in LoadFile)
+  G4int nMapped = 0;
+  for (G4int t=1; t<kBeamBkgNTypes; t++) {
     fBkgComp[t] = fBkgSampler->Index(kBkgName[t]);
-    if (fBkgComp[t] < 0) {
+    if (fBkgComp[t] >= 0) nMapped++;
+    else if (t <= kBeamBkgPulsed) {
       G4cerr << "BeamFileReader - ERROR - no component '" << kBkgName[t] << "' in " << parFile << G4endl;
       exit(1);
     }
   }
+  if (nMapped != fBkgSampler->NComponents())
+    G4cout << "BeamFileReader - WARNING - " << fBkgSampler->NComponents()-nMapped << " component(s) of "
+           << parFile << " are not known: they are never generated" << G4endl;
 
   if (fBkgMode == kBkgNorm) {
     for (const auto& o : overrides) {
@@ -118,7 +128,8 @@ void BeamFileReader::PrintBkgSummary() const
 {
   if (!fBkgSampler) return;
   G4cout << "BeamFileReader - Events generated from the background parametrization:";
-  for (G4int t=1; t<4; t++) G4cout << " " << kBkgName[t] << " " << fNBkgGen[t];
+  for (G4int t=1; t<kBeamBkgNTypes; t++)
+    if (fBkgComp[t] >= 0) G4cout << " " << kBkgName[t] << " " << fNBkgGen[t];
   G4cout << " (failed " << fNBkgFail << ")" << G4endl;
 }
 
@@ -156,27 +167,34 @@ void BeamFileReader::LoadFile()
     exit(1);
   }
 
-  Int_t    nFlag;
-  Double_t p,px,py,pz,x,y,z, lossBrem, losseIoni, lossPulsed;
+  Int_t    nFlag, flagColl = 0;
+  Double_t p,px,py,pz,x,y,z, lossBrem, losseIoni, lossPulsed, lossColl = 0.;
   t->SetBranchStatus("*",0);
-  const char* br[] = {"NFlag","p","PX","PY","PZ","x","y","z","lossBrem","losseIoni","lossPulsed"};
-  for (auto b : br) t->SetBranchStatus(b,1);
-  t->SetBranchAddress("NFlag",&nFlag);
-  t->SetBranchAddress("p",&p);
-  t->SetBranchAddress("PX",&px);
-  t->SetBranchAddress("PY",&py);
-  t->SetBranchAddress("PZ",&pz);
-  t->SetBranchAddress("x",&x);
-  t->SetBranchAddress("y",&y);
-  t->SetBranchAddress("z",&z);
-  t->SetBranchAddress("lossBrem",&lossBrem);
-  t->SetBranchAddress("losseIoni",&losseIoni);
-  t->SetBranchAddress("lossPulsed",&lossPulsed);
+  // Variables are bound through their leaf names: in the older collimator files the
+  // flagCollimator leaf sits in a branch also called "lossPulsed"
+  auto bind = [t](const char* leaf, void* addr) {
+    TLeaf* lf = t->GetLeaf(leaf);
+    if (!lf) return false;
+    lf->GetBranch()->SetStatus(1);
+    lf->GetBranch()->SetAddress(addr);
+    return true;
+  };
+  const char* req[] = {"NFlag","p","PX","PY","PZ","x","y","z","lossBrem","losseIoni","lossPulsed"};
+  void* reqAddr[] = {&nFlag,&p,&px,&py,&pz,&x,&y,&z,&lossBrem,&losseIoni,&lossPulsed};
+  for (G4int k=0; k<11; k++) {
+    if (!bind(req[k],reqAddr[k])) {
+      G4cerr << "BeamFileReader - ERROR - no branch " << req[k] << " in " << fileName << ":" << treeName << G4endl;
+      exit(1);
+    }
+  }
+  // Collimator components only if both branches are there
+  const G4bool hasColl = t->GetLeaf("lossCollimator") && t->GetLeaf("flagCollimator");
+  if (hasColl) { bind("lossCollimator",&lossColl); bind("flagCollimator",&flagColl); }
 
   Long64_t nEnt = t->GetEntries();
   fPos.clear(); fMom.clear(); fBkgType.clear();
-  Long64_t nBad = 0, nSel = 0, nMixed = 0;
-  Long64_t nType[4] = {0,0,0,0};
+  Long64_t nBad = 0, nSel = 0, nMixed = 0, nCollNoFlag = 0;
+  Long64_t nType[kBeamBkgNTypes] = {0};
   G4double sumPBeam = 0.;
   for (Long64_t i=0; i<nEnt; i++) {
     t->GetEntry(i);
@@ -186,11 +204,15 @@ void BeamFileReader::LoadFile()
     G4double pmag = sqrt(px*px+py*py+pz*pz);
     if (p > 0. && fabs(pmag-p)/p > 1.e-3) nBad++;
     // Background component of the entry
+    // (collimator components first, then the others, as in analyzeBkgComponents.C)
     G4int type = kBeamBkgNone;
-    if (lossPulsed > 0.) type = kBeamBkgPulsed;
+    if (hasColl && lossColl > 1. && flagColl == 1) type = kBeamBkgCollim1;
+    else if (hasColl && lossColl > 1. && flagColl > 1) type = kBeamBkgCollimOther;
+    else if (lossPulsed > 0.) type = kBeamBkgPulsed;
     else if (lossBrem > 1. && losseIoni > 1.) { type = (lossBrem >= losseIoni) ? kBeamBkgBrem : kBeamBkgEIoni; nMixed++; }
     else if (lossBrem > 1.)  type = kBeamBkgBrem;
     else if (losseIoni > 1.) type = kBeamBkgEIoni;
+    if (hasColl && lossColl > 1. && flagColl < 1) nCollNoFlag++;
     nType[type]++;
     if (type == kBeamBkgNone) sumPBeam += p;
     // In norm mode background entries are generated from the parametrization only
@@ -211,8 +233,26 @@ void BeamFileReader::LoadFile()
   }
 
   G4cout << "BeamFileReader - Entries with NFlag==" << flag << ": " << nSel;
-  for (G4int k=0; k<4; k++) G4cout << " " << kBkgName[k] << " " << nType[k];
-  G4cout << " (with both lossBrem>1 and losseIoni>1: " << nMixed << ")" << G4endl;
+  for (G4int k=0; k<kBeamBkgNTypes; k++)
+    if (hasColl || k < kBeamBkgCollim1) G4cout << " " << kBkgName[k] << " " << nType[k];
+  G4cout << " (with both lossBrem>1 and losseIoni>1: " << nMixed << ")"
+         << (hasColl ? "" : " - no collimator branches in the TTree") << G4endl;
+  if (nCollNoFlag > 0)
+    G4cout << "BeamFileReader - WARNING - " << nCollNoFlag << " entries with lossCollimator>1 but"
+           << " flagCollimator<1: not counted as collimator background" << G4endl;
+
+  // Every background component present in the TTree must be in the parameter file
+  // (replace: to regenerate its entries; norm: its entries are dropped from the sample)
+  if (fBkgSampler) {
+    for (G4int k=kBeamBkgCollim1; k<kBeamBkgNTypes; k++) {
+      if (nType[k] > 0 && fBkgComp[k] < 0) {
+        G4cerr << "BeamFileReader - ERROR - the TTree has " << nType[k] << " " << kBkgName[k]
+               << " entries but the parameter file " << bpar->GetBeamBkgParamFilename()
+               << " has no component '" << kBkgName[k] << "'" << G4endl;
+        exit(1);
+      }
+    }
+  }
 
   if (fBkgSampler && nType[kBeamBkgNone] > 0) {
     G4double pMean = sumPBeam/nType[kBeamBkgNone];
@@ -311,7 +351,8 @@ void BeamFileReader::GetNextParticle(BeamFileParticle& part)
     G4double u = G4UniformRand();
     if (u < tot) {
       G4double s = 0.;
-      for (G4int type=1; type<4; type++) {
+      for (G4int type=1; type<kBeamBkgNTypes; type++) {
+        if (fBkgComp[type] < 0) continue;
         s += fBkgSampler->Fraction(fBkgComp[type]);
         if (u < s) { if (GenerateBkg(type,part)) return; break; }
       }

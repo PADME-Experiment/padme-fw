@@ -239,6 +239,8 @@ void BeamGenerator::GenerateBeam(G4Event* anEvent)
       case kBeamBkgBrem:   bkgName = "BeamBkgBrem";   break;
       case kBeamBkgEIoni:  bkgName = "BeamBkgEIoni";  break;
       case kBeamBkgPulsed: bkgName = "BeamBkgPulsed"; break;
+      case kBeamBkgCollim1:     bkgName = "BeamBkgCollim1";     break;
+      case kBeamBkgCollimOther: bkgName = "BeamBkgCollimOther"; break;
       default:             bkgName = "BeamBkg"+std::to_string(fPositron.bkgType); break;
       }
       positron->SetUserInformation(new MyParticleInfo(bkgName,fPositron.p,fPositron.E,true));

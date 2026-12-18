@@ -22,6 +22,13 @@
 //   beam   : everything else
 // (the parameter files use the stricter selections, e.g. brem requires
 // losseIoni==0: entries with both losses are counted and reported at load).
+// If the TTree has the collimator branches (lossCollimator, flagCollimator), the
+// collimator components come first, as in analyzeBkgComponents.C:
+//   collim1     : lossCollimator > 1 && flagCollimator == 1
+//   collimOther : lossCollimator > 1 && flagCollimator > 1
+// and the classification above is applied to the other entries only.
+// The parameter file must then contain the components collim1 and collimOther
+// (needed only if the TTree has entries of those components).
 //   replace : a background entry is replaced by an event generated from the
 //             parametrization of its component, at the same place in the sequence
 //   norm    : background entries are dropped from the sample; each primary is a
@@ -40,7 +47,8 @@
 class BeamBkgSampler;
 
 // Background type of a particle (BeamFileParticle::bkgType)
-enum BeamBkgType { kBeamBkgNone = 0, kBeamBkgBrem = 1, kBeamBkgEIoni = 2, kBeamBkgPulsed = 3 };
+enum BeamBkgType { kBeamBkgNone = 0, kBeamBkgBrem = 1, kBeamBkgEIoni = 2, kBeamBkgPulsed = 3,
+                   kBeamBkgCollim1 = 4, kBeamBkgCollimOther = 5, kBeamBkgNTypes = 6 };
 
 struct BeamFileParticle
 {
@@ -63,8 +71,8 @@ public:
   G4long GetNRecycles() const { return fNRecycles; }
   TH1D* GetPOTProfileHistogram();
 
-  // Particles generated from the parametrization, per BeamBkgType (index 1..3)
-  G4long GetNBkgGenerated(G4int type) const { return (type>0 && type<4) ? fNBkgGen[type] : 0; }
+  // Particles generated from the parametrization, per BeamBkgType (index 1..kBeamBkgNTypes-1)
+  G4long GetNBkgGenerated(G4int type) const { return (type>0 && type<kBeamBkgNTypes) ? fNBkgGen[type] : 0; }
   void PrintBkgSummary() const;
 
 private:
@@ -90,8 +98,8 @@ private:
   // Background parametrization
   enum { kBkgOff, kBkgReplace, kBkgNorm } fBkgMode;
   BeamBkgSampler* fBkgSampler;
-  G4int  fBkgComp[4];                   // sampler component index per BeamBkgType
-  G4long fNBkgGen[4];
+  G4int  fBkgComp[kBeamBkgNTypes];      // sampler component index per BeamBkgType (-1: not in the file)
+  G4long fNBkgGen[kBeamBkgNTypes];
   G4long fNBkgFail;
 };
 #endif

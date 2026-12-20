@@ -52,7 +52,7 @@ Bool_t DataQuality::Init(PadmeAnalysisEvent* event,  Bool_t fHistoModeVal, TStri
 
   const int nObservables = 23;
   TString obsNames[nObservables] = {"POT","ECalHitOverPOT","POTBunchLength","LGPed","POTTarg", "TargXCharge", "TargYCharge", "QLED_LG1", "QLED_LG2", "EHitOverPOT_HVSlot0", "EHitOverPOT_HVSlot1", "EHitOverPOT_HVSlot2", "EHitOverPOT_HVSlot3", "EHitOverPOT_HVSlot4", "EHitOverPOT_HVSlot5", "EHitOverPOT_HVSlot6", "EHitOverPOT_HVSlot7", "EHitOverPOT_HVSlot8", "EHitOverPOT_HVSlot9", "EHitOverPOT_HVSlot10", "EHitOverPOT_HVSlot11", "EHitOverPOT_HVSlot12", "EHitOverPOT_HVSlot13"};
-  double reject_below[nObservables] = {1500, 0.8, 150, 3600,   0.,    0.,   -4000., 0.,     0.,   0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004}; //should be taken from db
+  double reject_below[nObservables] = {1500, 0.8, 150, 3600,   0.,    -100.,   -4000., 0.,     0.,   0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004}; //should be taken from db
   double reject_above[nObservables] = {5000, 1.5, 300, 4096, 10000.,  4000., 4000., 4000., 4000., 1.5,    1.5,    1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5}; ////should be taken from db
   UInt_t triggerMaskAvail[nObservables] = {1, 1, 1, 1, 1,  1,	1,	4,4,1, 1,1,1,1,1,1,1,1,1,1,1,1,1}; 
   if(OfflineServer::GetInstance()->getPeriodMeanNPoT(fNRun) >0){

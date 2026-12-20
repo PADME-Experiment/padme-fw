@@ -110,6 +110,9 @@ Bool_t NPoTAnalysis::Process(){
     TotPoTLG  +=fNPoTLG;
     TotPoTRun +=fNPoTLG;
     vTotPoTLG.push_back(TotPoTLG);
+  }else if(fGeneralInfo->isMC()){
+    fNPoTLG = fEvent->MCTruthEvent->GetEventWeight();
+    fNPoTLGCorr = fEvent->MCTruthEvent->GetEventWeight();
   }
   //  cout<<" NPOT "<<fNPoTLG<<" "<<fNPoT<<" BL "<<fNPoTBL<<endl;
 

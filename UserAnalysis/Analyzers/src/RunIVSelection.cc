@@ -101,6 +101,8 @@ Bool_t RunIVSelection::InitHistos()
 
   ftree->Branch("truePos_0","TVector2", &selev->truePos[0]);
   ftree->Branch("truePos_1","TVector2", &selev->truePos[1]);
+  ftree->Branch("VtxPos_0","TVector2", &selev->VtxPos[0]);
+  ftree->Branch("VtxPos_1","TVector2", &selev->VtxPos[1]);
 
   ftree->Branch("processID", &selev->processID, "processID[2]/I");
 
@@ -314,6 +316,7 @@ Bool_t RunIVSelection::SelectTwoClusters(){
         bool recovered = (ecalvtxid == origvtx); // type 2: recovered from MCTruthECal, ecalvtxid stored = original vtx
 
         selev->processID[i] = fMCTruthECalImproved->AssignProcessID(fEvent->MCTruthEvent->Vertex(origvtx));
+        selev->VtxPos[i].Set(fEvent->MCTruthEvent->Vertex(origvtx)->GetPosition().X(), fEvent->MCTruthEvent->Vertex(origvtx)->GetPosition().Y());
         TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(ecalvtxid);
         TMCParticle* pcleOut = nullptr;
         if(recovered){
@@ -359,7 +362,7 @@ Bool_t RunIVSelection::Process()
   fSigmaDTheta = 0.1105; //rad
   fSigmaCut = 5.;
   long long t = (long long)fEvent->RecoEvent->GetEventTime().GetSec();
-  fisMC = fEvent->RecoEvent->GetEventStatusBit(TRECOEVENT_STATUSBIT_SIMULATED);
+  fisMC = fGeneralInfo->isMC();
   bool reject = false;
   if(fApplyDataQuality && !fisMC){
     for (const auto &interval : fGeneralInfo->GetBadDQTimeIntervals()) {

@@ -498,10 +498,21 @@ Int_t MCTruthImprovedECal::AssignProcessID(TMCVertex* mcVtx){
       procID = 4;
       }else if(procname=="BabayagaGG"){
       procID = 5;
+      }else if(procname=="eBrem"){
+      procID = 6;
+      }else if(procname=="BeamBkgEIoni"){
+      procID = 7;
+      }else if(procname=="BeamBkgEBrem"){
+      procID = 8;
+      }else if(procname=="BeamBkgPulsed"){
+      procID = 9;
+      }else if(procname=="BeamBkgCollim1"){
+      procID = 10;
+      }else if(procname=="BeamBkgCollimOther"){
+      procID = 11;
       }
-    }
       return procID;
-
+    }
 }
 
 //Int_t MCTruthImprovedECal::GetVtxFromCluID(Int_t CluId){

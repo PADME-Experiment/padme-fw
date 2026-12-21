@@ -101,6 +101,27 @@ struct TargetEventMoments {
             m2[ch] += difference * (q[ch] - mean[ch]);
         }
     }
+    // Merge online Welford moments from one complete time bin.
+    void Merge(Long64_t otherN, const double* otherMean, const double* otherM2) {
+        if (otherN <= 0) return;
+        if (n == 0) {
+            n = otherN;
+            for (int ch = 0; ch < kNChannels; ++ch) {
+                mean[ch] = otherMean[ch];
+                m2[ch] = otherM2[ch];
+            }
+            return;
+        }
+        const double na = static_cast<double>(n);
+        const double nb = static_cast<double>(otherN);
+        const double nt = na + nb;
+        for (int ch = 0; ch < kNChannels; ++ch) {
+            const double delta = otherMean[ch] - mean[ch];
+            m2[ch] += otherM2[ch] + delta * delta * na * nb / nt;
+            mean[ch] += delta * (nb / nt);
+        }
+        n += otherN;
+    }
     double Sem(int ch) const {
         if (n < 2) return 0.0;
         return sqrt(max(0.0, m2[ch] / static_cast<double>(n - 1) / static_cast<double>(n)));
@@ -152,6 +173,11 @@ struct PeriodResult {
 
     array<double, 3> qXCal{};
     array<double, 3> dqXCal{};
+    // [CHANGE] dqXCal is now STATISTICAL only (dqXRaw*c). The calibration
+    // uncertainty (qXRaw*dc) is constant in time (same constants for all Run4,
+    // cross-calibrated on the LG reference): it is a common scale systematic,
+    // so it is kept separately here and never enters the per-bin errors.
+    array<double, 3> dqXCalSyst{};
 
     double qXTotRaw = 0.0;
     double dqXTotRaw = 0.0;
@@ -161,6 +187,7 @@ struct PeriodResult {
 
     double qXTotCal = 0.0;
     double dqXTotCal = 0.0;
+    double dqXTotCalSyst = 0.0; // [CHANGE] calibration systematic on qXTotCal
 
     double qXRatioRaw = 0.0;
     double dqXRatioRaw = 0.0;
@@ -198,7 +225,8 @@ struct RunSummary {
     array<double, 3> dqYRaw{};
 
     array<double, 3> qXCal{};
-    array<double, 3> dqXCal{};
+    array<double, 3> dqXCal{};      // [CHANGE] statistical only (see PeriodResult)
+    array<double, 3> dqXCalSyst{};  // [CHANGE] calibration systematic qXRaw*dc
 
     double muXWRaw = 0.0;
     double dMuXWRaw = 0.0;
@@ -424,42 +452,74 @@ bool ReadTimeBins(const string& inputFile, int requestedRun, vector<BlockData>& 
     }
     TTree* tree = dynamic_cast<TTree*>(file->Get("Blocks"));
     TTree* events = dynamic_cast<TTree*>(file->Get("Events"));
-    if (!tree || !events) { cerr << "ERROR: both 'Blocks' and 'Events' trees are required." << endl; Close(); return false; }
+    if (!tree) { cerr << "ERROR: missing 'Blocks' tree." << endl; Close(); return false; }
+    // New files keep the run ID in one TParameter<int>("runNumber").
+    // Older files may instead have Blocks.run: support both layouts.
+    auto* runParameter = dynamic_cast<TParameter<int>*>(file->Get("runNumber"));
+    const bool hasRunBranch = (tree->GetBranch("run") != nullptr);
+    if (!runParameter && !hasRunBranch) {
+        cerr << "ERROR: neither runNumber parameter nor Blocks.run branch is present." << endl;
+        Close(); return false;
+    }
+    const Int_t runFromParameter = runParameter ? runParameter->GetVal() : -1;
+    // New files contain sufficient event-charge moments in Blocks.
+    // For legacy files, retain fallback reading of Events.
+    const bool hasBlockMoments = tree->GetBranch("targetQEventMean") && tree->GetBranch("targetQEventM2");
+    if (!hasBlockMoments && !events) {
+        cerr << "ERROR: neither block moment branches nor legacy Events tree are present." << endl;
+        Close(); return false;
+    }
 
-    const vector<string> requiredBranches = {"run", "blockId", "hasEvents", "nEvents", "binStart", "binStop", "binCenter", "firstTime", "meanTime", "lastTime", "meanTimeInBin", "meanTimeInBinErr", "targetQ", "lgQMean", "lgQStd", "lgQSem"};
+    // New compact Blocks layout omits all derived bin-boundary fields, hasEvents,
+    // and meanTimeInBin. Old reconstruction files may still contain them.
+    const vector<string> requiredBranches = {"blockId", "nEvents", "firstTime", "meanTime", "lastTime", "meanTimeInBinErr", "targetQ", "lgQMean", "lgQStd", "lgQSem"};
+    const bool hasLegacyHasEvents = (tree->GetBranch("hasEvents") != nullptr);
+    const double duration = tStopUnix - tStartUnix;
+    const double binWidth = duration / static_cast<double>(nBins);
     for (const string& name : requiredBranches) {
         if (!tree->GetBranch(name.c_str())) { cerr << "ERROR: missing branch Blocks." << name << endl; Close(); return false; }
     }
-    for (const char* name : {"run", "blockId", "targetQ"}) {
-        if (!events->GetBranch(name)) { cerr << "ERROR: missing branch Events." << name << endl; Close(); return false; }
+    if (!hasBlockMoments) {
+        for (const char* name : {"run", "blockId", "targetQ"}) {
+            if (!events->GetBranch(name)) { cerr << "ERROR: missing branch Events." << name << endl; Close(); return false; }
+        }
     }
     const Long64_t nEntries = tree->GetEntries();
     if (nEntries != nBins) { cerr << "ERROR: Blocks has " << nEntries << " entries, but metadata specifies " << nBins << " time bins." << endl; Close(); return false; }
 
-    Int_t run = -1;
+    Int_t run = runFromParameter;
     Long64_t blockId = -1;
     Bool_t hasEvents = false;
     Int_t nEvents = 0;
-    Double_t binStart = 0.0, binStop = 0.0, binCenter = 0.0;
     Double_t firstTime = 0.0, meanTime = 0.0, lastTime = 0.0;
-    Double_t meanTimeInBin = 0.0, meanTimeInBinErr = 0.0;
+    Double_t meanTimeInBinErr = 0.0;
     Double_t targetQ[kNChannels]{};
+    Double_t targetQEventMean[kNChannels]{};
+    Double_t targetQEventM2[kNChannels]{};
     Double_t lgQMean = 0.0, lgQStd = 0.0, lgQSem = 0.0;
     tree->SetBranchStatus("*", 0);
     for (const string& name : requiredBranches) tree->SetBranchStatus(name.c_str(), 1);
-    tree->SetBranchAddress("run", &run);
+    if (hasLegacyHasEvents) tree->SetBranchStatus("hasEvents", 1);
+    if (hasBlockMoments) {
+        tree->SetBranchStatus("targetQEventMean", 1);
+        tree->SetBranchStatus("targetQEventM2", 1);
+    }
+    if (hasRunBranch) {
+        tree->SetBranchStatus("run", 1);
+        tree->SetBranchAddress("run", &run);
+    }
     tree->SetBranchAddress("blockId", &blockId);
-    tree->SetBranchAddress("hasEvents", &hasEvents);
+    if (hasLegacyHasEvents) tree->SetBranchAddress("hasEvents", &hasEvents);
     tree->SetBranchAddress("nEvents", &nEvents);
-    tree->SetBranchAddress("binStart", &binStart);
-    tree->SetBranchAddress("binStop", &binStop);
-    tree->SetBranchAddress("binCenter", &binCenter);
     tree->SetBranchAddress("firstTime", &firstTime);
     tree->SetBranchAddress("meanTime", &meanTime);
     tree->SetBranchAddress("lastTime", &lastTime);
-    tree->SetBranchAddress("meanTimeInBin", &meanTimeInBin);
     tree->SetBranchAddress("meanTimeInBinErr", &meanTimeInBinErr);
     tree->SetBranchAddress("targetQ", targetQ);
+    if (hasBlockMoments) {
+        tree->SetBranchAddress("targetQEventMean", targetQEventMean);
+        tree->SetBranchAddress("targetQEventM2", targetQEventM2);
+    }
     tree->SetBranchAddress("lgQMean", &lgQMean);
     tree->SetBranchAddress("lgQStd", &lgQStd);
     tree->SetBranchAddress("lgQSem", &lgQSem);
@@ -468,31 +528,56 @@ bool ReadTimeBins(const string& inputFile, int requestedRun, vector<BlockData>& 
     blocks.reserve(static_cast<size_t>(nBins));
     int nEmpty = 0;
     Long64_t totalEvents = 0;
+    if (hasBlockMoments) allTargetMoments = TargetEventMoments{};
     for (Long64_t entry = 0; entry < nEntries; ++entry) {
         tree->GetEntry(entry);
-        if (blockId != entry || nEvents < 0 || static_cast<bool>(hasEvents) != (nEvents > 0)) {
-            cerr << "ERROR: inconsistent blockId/hasEvents/nEvents in Blocks entry " << entry << endl; Close(); return false;
+        if (blockId != entry || nEvents < 0 ||
+            (hasLegacyHasEvents && static_cast<bool>(hasEvents) != (nEvents > 0))) {
+            cerr << "ERROR: inconsistent blockId/nEvents (or legacy hasEvents) in Blocks entry " << entry << endl; Close(); return false;
+        }
+        if (hasRunBranch && runParameter && runFromParameter > 0 && run != runFromParameter) {
+            cerr << "ERROR: Blocks entry " << entry << " has run=" << run
+                 << " but runNumber metadata is " << runFromParameter << endl;
+            Close(); return false;
         }
         if (requestedRun > 0 && run != requestedRun) {
-            cerr << "ERROR: Blocks entry " << entry << " has run=" << run << " instead of " << requestedRun << endl; Close(); return false;
+            cerr << "ERROR: reconstruction run=" << run << " instead of " << requestedRun
+                 << " (Blocks entry " << entry << ")" << endl;
+            Close(); return false;
         }
-        if (!isfinite(binStart) || !isfinite(binStop) || binStop <= binStart || !isfinite(meanTime) || !isfinite(meanTimeInBinErr)) {
+        const double binStart = static_cast<double>(blockId) * binWidth;
+        const double binStop = (blockId == nBins - 1) ? duration : static_cast<double>(blockId + 1) * binWidth;
+        const double binCenter = binStart + 0.5 * (binStop - binStart);
+        if (!isfinite(binStart) || !isfinite(binStop) || binStop <= binStart ||
+            !isfinite(firstTime) || !isfinite(meanTime) || !isfinite(lastTime) ||
+            !isfinite(meanTimeInBinErr) || meanTimeInBinErr < 0.0) {
             cerr << "ERROR: invalid time definition in Blocks entry " << entry << endl; Close(); return false;
         }
         BlockData block;
         block.run = run;
         block.blockId = blockId;
         block.nEvents = nEvents;
-        block.hasEvents = hasEvents;
+        block.hasEvents = (nEvents > 0);
         block.binStart = binStart;
         block.binStop = binStop;
         block.binCenter = binCenter;
         block.firstTimeUnix = tStartUnix + firstTime;
         block.meanTimeUnix = tStartUnix + meanTime;
         block.lastTimeUnix = tStartUnix + lastTime;
-        block.meanTimeInBin = meanTimeInBin;
-        block.meanTimeInBinErr = max(0.0, meanTimeInBinErr);
+        block.meanTimeInBin = meanTime - binStart;
+        block.meanTimeInBinErr = meanTimeInBinErr;
         for (int ch = 0; ch < kNChannels; ++ch) block.targetQ[ch] = targetQ[ch];
+        if (hasBlockMoments) {
+            for (int ch = 0; ch < kNChannels; ++ch) {
+                if (!isfinite(targetQEventMean[ch]) || !isfinite(targetQEventM2[ch]) || targetQEventM2[ch] < -1e-10) {
+                    cerr << "ERROR: invalid Target event moments at block " << blockId << ", channel " << ch << endl;
+                    Close(); return false;
+                }
+                const double n = static_cast<double>(nEvents);
+                block.targetQSem[ch] = nEvents > 1 ? sqrt(max(0.0, targetQEventM2[ch] / ((n - 1.0) * n))) : 0.0;
+            }
+            allTargetMoments.Merge(nEvents, targetQEventMean, targetQEventM2);
+        }
         block.lgQMean = lgQMean;
         block.lgQStd = lgQStd;
         block.lgQSem = lgQSem;
@@ -501,37 +586,42 @@ bool ReadTimeBins(const string& inputFile, int requestedRun, vector<BlockData>& 
         blocks.push_back(block);
     }
 
-    // Only a handful of doubles are accumulated per time bin; never store the event tree in memory.
-    vector<TargetEventMoments> moments(static_cast<size_t>(nBins));
-    Int_t eventRun = -1;
-    Long64_t eventBlockId = -1;
-    Double_t eventTargetQ[kNChannels]{};
-    events->SetBranchStatus("*", 0);
-    events->SetBranchStatus("run", 1);
-    events->SetBranchStatus("blockId", 1);
-    events->SetBranchStatus("targetQ", 1);
-    events->SetBranchAddress("run", &eventRun);
-    events->SetBranchAddress("blockId", &eventBlockId);
-    events->SetBranchAddress("targetQ", eventTargetQ);
-    for (Long64_t entry = 0; entry < events->GetEntries(); ++entry) {
-        events->GetEntry(entry);
-        if ((requestedRun > 0 && eventRun != requestedRun) || eventBlockId < 0 || eventBlockId >= nBins) {
-            cerr << "ERROR: inconsistent run/bin index in Events entry " << entry << endl; Close(); return false;
+    if (!hasBlockMoments) {
+        // Only a handful of doubles are accumulated per time bin; never store the event tree in memory.
+        vector<TargetEventMoments> moments(static_cast<size_t>(nBins));
+        Int_t eventRun = -1;
+        Long64_t eventBlockId = -1;
+        Double_t eventTargetQ[kNChannels]{};
+        events->SetBranchStatus("*", 0);
+        events->SetBranchStatus("run", 1);
+        events->SetBranchStatus("blockId", 1);
+        events->SetBranchStatus("targetQ", 1);
+        events->SetBranchAddress("run", &eventRun);
+        events->SetBranchAddress("blockId", &eventBlockId);
+        events->SetBranchAddress("targetQ", eventTargetQ);
+        for (Long64_t entry = 0; entry < events->GetEntries(); ++entry) {
+            events->GetEntry(entry);
+            if ((requestedRun > 0 && eventRun != requestedRun) || eventBlockId < 0 || eventBlockId >= nBins) {
+                cerr << "ERROR: inconsistent run/bin index in Events entry " << entry << endl; Close(); return false;
+            }
+            for (int ch = 0; ch < kNChannels; ++ch) {
+                if (!isfinite(eventTargetQ[ch])) { cerr << "ERROR: non-finite Events.targetQ at entry " << entry << endl; Close(); return false; }
+            }
+            moments[static_cast<size_t>(eventBlockId)].Add(eventTargetQ);
+            allTargetMoments.Add(eventTargetQ);
         }
-        for (int ch = 0; ch < kNChannels; ++ch) {
-            if (!isfinite(eventTargetQ[ch])) { cerr << "ERROR: non-finite Events.targetQ at entry " << entry << endl; Close(); return false; }
+        if (allTargetMoments.n != totalEvents) {
+            cerr << "ERROR: Events has " << allTargetMoments.n << " entries, Blocks report " << totalEvents << " events." << endl; Close(); return false;
         }
-        moments[static_cast<size_t>(eventBlockId)].Add(eventTargetQ);
-        allTargetMoments.Add(eventTargetQ);
-    }
-    if (allTargetMoments.n != totalEvents) {
-        cerr << "ERROR: Events has " << allTargetMoments.n << " entries, Blocks report " << totalEvents << " events." << endl; Close(); return false;
-    }
-    for (int i = 0; i < nBins; ++i) {
-        if (moments[static_cast<size_t>(i)].n != blocks[static_cast<size_t>(i)].nEvents) {
-            cerr << "ERROR: Events/Blocks population mismatch in time bin " << i << endl; Close(); return false;
+        for (int i = 0; i < nBins; ++i) {
+            if (moments[static_cast<size_t>(i)].n != blocks[static_cast<size_t>(i)].nEvents) {
+                cerr << "ERROR: Events/Blocks population mismatch in time bin " << i << endl; Close(); return false;
+            }
+            for (int ch = 0; ch < kNChannels; ++ch) blocks[static_cast<size_t>(i)].targetQSem[ch] = moments[static_cast<size_t>(i)].Sem(ch);
         }
-        for (int ch = 0; ch < kNChannels; ++ch) blocks[static_cast<size_t>(i)].targetQSem[ch] = moments[static_cast<size_t>(i)].Sem(ch);
+    } else if (allTargetMoments.n != totalEvents) {
+        cerr << "ERROR: Block moment population mismatch: " << allTargetMoments.n << " vs " << totalEvents << endl;
+        Close(); return false;
     }
     Close();
     cout << "Loaded " << blocks.size() << " time bins (" << nEmpty << " empty), " << totalEvents << " accepted events. UNIX time: [" << setprecision(16) << tStartUnix << ", " << tStopUnix << ")" << endl;
@@ -601,7 +691,16 @@ PeriodResult BuildPeriod(const BlockData& block, int centerXPhys, int centerYPhy
         const double c = gXCalib[strip];
         const double dc = gXCalibErr[strip];
         result.qXCal[j] = result.qXRaw[j] * c;
-        result.dqXCal[j] = hypot(result.dqXRaw[j] * c, result.qXRaw[j] * dc);
+        // result.dqXCal[j] = hypot(result.dqXRaw[j] * c, result.qXRaw[j] * dc);
+        // [CHANGE] The calibration term qXRaw*dc is the same in every time bin
+        // (fixed Run4 constants, cross-calibrated on the LG reference charge):
+        // it is a fully time-correlated scale error, and also correlated with
+        // the LG through the reference. Adding it in quadrature to each bin
+        // inflated the bin errors ~9x (run 80580: 1.44% vs 0.16% stat) and
+        // made the Target/LG ratio errors larger than the observed scatter.
+        // Per-bin error is now statistical only; dc is kept as a systematic.
+        result.dqXCal[j] = result.dqXRaw[j] * c;
+        result.dqXCalSyst[j] = result.qXRaw[j] * dc;
     }
     result.qXTotRaw = result.qXRaw[0] + result.qXRaw[1] + result.qXRaw[2];
     result.dqXTotRaw = Quadrature3(result.dqXRaw);
@@ -609,6 +708,7 @@ PeriodResult BuildPeriod(const BlockData& block, int centerXPhys, int centerYPhy
     result.dqYTotRaw = Quadrature3(result.dqYRaw);
     result.qXTotCal = result.qXCal[0] + result.qXCal[1] + result.qXCal[2];
     result.dqXTotCal = Quadrature3(result.dqXCal);
+    result.dqXTotCalSyst = Quadrature3(result.dqXCalSyst); // [CHANGE] systematic, reported separately
     result.qXRatioRaw = SafeRatio(result.qXTotRaw, result.qLG);
     result.dqXRatioRaw = RatioError(result.qXTotRaw, result.dqXTotRaw, result.qLG, result.dqLG);
     result.qYRatioRaw = SafeRatio(result.qYTotRaw, result.qLG);
@@ -665,7 +765,11 @@ RunSummary BuildRunSummary(const vector<BlockData>& blocks, const TargetEventMom
         const double c = gXCalib[strip];
         const double dc = gXCalibErr[strip];
         result.qXCal[j] = result.qXRaw[j] * c;
-        result.dqXCal[j] = hypot(result.dqXRaw[j] * c, result.qXRaw[j] * dc);
+        // result.dqXCal[j] = hypot(result.dqXRaw[j] * c, result.qXRaw[j] * dc);
+        // [CHANGE] Same as BuildPeriodResult: statistical error only, the
+        // calibration term is kept separately as a systematic.
+        result.dqXCal[j] = result.dqXRaw[j] * c;
+        result.dqXCalSyst[j] = result.qXRaw[j] * dc;
     }
     WeightedMeanMu3Strips(result.qXRaw, result.dqXRaw, result.muXWRaw, result.dMuXWRaw);
     WeightedMeanMu3Strips(result.qYRaw, result.dqYRaw, result.muYWRaw, result.dMuYWRaw);
@@ -785,6 +889,7 @@ bool AnalyseRun( int runNumber, double beamEnergyMeV, const string& inputRoot, c
     vector<double> qXTotRaw(n), dqXTotRaw(n);
     vector<double> qYTotRaw(n), dqYTotRaw(n);
     vector<double> qXTotCal(n), dqXTotCal(n);
+    vector<double> dqXTotCalSyst(n); // [CHANGE] calibration systematic per bin
 
     vector<double> qXRatioRaw(n), dqXRatioRaw(n);
     vector<double> qYRatioRaw(n), dqYRatioRaw(n);
@@ -871,6 +976,7 @@ bool AnalyseRun( int runNumber, double beamEnergyMeV, const string& inputRoot, c
         dqYTotRaw[i] = p.dqYTotRaw;
         qXTotCal[i] = p.qXTotCal;
         dqXTotCal[i] = p.dqXTotCal;
+        dqXTotCalSyst[i] = p.dqXTotCalSyst; // [CHANGE]
         qXRatioRaw[i] = p.qXRatioRaw;
         dqXRatioRaw[i] = p.dqXRatioRaw;
         qYRatioRaw[i] = p.qYRatioRaw;
@@ -1115,6 +1221,8 @@ bool AnalyseRun( int runNumber, double beamEnergyMeV, const string& inputRoot, c
     AddTrend( "gQYTot_target_raw", "Q_{Y-Tar} raw [pC]", qYTotRaw, dqYTotRaw, 20, kRed + 2 );
     
     AddTrend( "gQXTot_target_cal", "Q_{X-Tar} calibrated [pC]", qXTotCal, dqXTotCal, 20, kBlue + 2 );
+    // [CHANGE] Same values, error = calibration systematic only (time-correlated).
+    AddTrend( "gQXTot_target_cal_syst", "Q_{X-Tar} calibrated [pC] (calibration syst. error)", qXTotCal, dqXTotCalSyst, 20, kBlue + 2 );
 
     AddTrend( "gQm1_Xtarget_raw", "Q_{X-1} raw [pC]", qXm1Raw, dqXm1Raw, 20, kRed + 2 );
     AddTrend( "gQ0_Xtarget_raw", "Q_{X0} raw [pC]", qX0Raw, dqX0Raw, 20, kRed + 2 );
@@ -1237,6 +1345,7 @@ bool AnalyseRun( int runNumber, double beamEnergyMeV, const string& inputRoot, c
     const double dqYTotalRaw = Quadrature3( summary.dqYRaw );
     const double qXTotalCal = summary.qXCal[0] + summary.qXCal[1] + summary.qXCal[2];
     const double dqXTotalCal = Quadrature3( summary.dqXCal );
+    const double dqXTotalCalSyst = Quadrature3( summary.dqXCalSyst ); // [CHANGE] calibration systematic
     const double qLGEcorrSummary = summary.qLG * kCalibrationEnergyMeV / beamEnergyMeV;
     const double dqLGEcorrSummary = summary.dqLG * fabs( kCalibrationEnergyMeV / beamEnergyMeV );
     const double NPOTLGEcorrSummary = summary.NPOTLG * kCalibrationEnergyMeV / beamEnergyMeV;
@@ -1297,6 +1406,8 @@ bool AnalyseRun( int runNumber, double beamEnergyMeV, const string& inputRoot, c
     AddSummary( "gQXTot_raw", "Q_{X-Tar} raw whole run [pC]", qXTotalRaw, dqXTotalRaw, 20, kRed + 2 );
     AddSummary( "gQYTot_raw", "Q_{Y-Tar} raw whole run [pC]", qYTotalRaw, dqYTotalRaw, 20, kRed + 2 );
     AddSummary( "gQXTot_cal", "Q_{X-Tar} calibrated whole run [pC]", qXTotalCal, dqXTotalCal, 20, kBlue + 2 );
+    // [CHANGE] Same value, error = calibration systematic only.
+    AddSummary( "gQXTot_cal_syst", "Q_{X-Tar} calibrated whole run [pC] (calibration syst. error)", qXTotalCal, dqXTotalCalSyst, 20, kBlue + 2 );
     AddSummary( "gQXTot_fitted_raw", "Q_{X-Tar} fitted raw whole run [pC]", qXFitRawSummary, dqXFitRawSummary, 20, kRed + 2 );
     AddSummary( "gQYTot_fitted_raw", "Q_{Y-Tar} fitted raw whole run [pC]", qYFitRawSummary, dqYFitRawSummary, 20, kRed + 2 );
     AddSummary( "gQXTot_fitted_cal", "Q_{X-Tar} fitted calibrated whole run [pC]", qXFitCalSummary, dqXFitCalSummary, 20, kBlue + 2 );
@@ -1353,7 +1464,10 @@ bool AnalyseRun( int runNumber, double beamEnergyMeV, const string& inputRoot, c
         textOutput << "QXTar calibrated(-1,0,+1): (" << summary.qXCal[0] << " +/- " << summary.dqXCal[0] << ", " << summary.qXCal[1] << " +/- " << summary.dqXCal[1] << ", " << summary.qXCal[2] << " +/- " << summary.dqXCal[2] << ") pC\n";
         textOutput << "QX total raw: " << qXTotalRaw << " +/- " << dqXTotalRaw << " pC\n";
         textOutput << "QY total raw: " << qYTotalRaw << " +/- " << dqYTotalRaw << " pC\n";
-        textOutput << "QX total calibrated: " << qXTotalCal << " +/- " << dqXTotalCal << " pC\n";
+        // textOutput << "QX total calibrated: " << qXTotalCal << " +/- " << dqXTotalCal << " pC\n";
+        // [CHANGE] Statistical and calibration-systematic errors quoted separately.
+        textOutput << "QX total calibrated: " << qXTotalCal << " +/- " << dqXTotalCal << " (stat) +/- " << dqXTotalCalSyst << " (calib syst) pC\n";
+        textOutput << "QXTar calibration syst(-1,0,+1): (" << summary.dqXCalSyst[0] << ", " << summary.dqXCalSyst[1] << ", " << summary.dqXCalSyst[2] << ") pC\n";
         textOutput << "QX fitted raw: " << qXFitRawSummary << " +/- " << dqXFitRawSummary << " pC\n";
         textOutput << "QY fitted raw: " << qYFitRawSummary << " +/- " << dqYFitRawSummary << " pC\n";
         textOutput << "QX fitted calibrated: " << qXFitCalSummary << " +/- " << dqXFitCalSummary << " pC\n";

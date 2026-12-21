@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Optional
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SOURCE = SCRIPT_DIR / "RecoTarget_v1.cpp"
-EXECUTABLE = SCRIPT_DIR / "RecoTarget_v1.exe"
+SOURCE = SCRIPT_DIR / "RecoTarget.cpp"
+EXECUTABLE = SCRIPT_DIR / "RecoTarget.exe"
 LIST_DIR = SCRIPT_DIR / "ListDir"
-OUTPUT_DIR = Path("/data9Vd1/padme/mancinima/RecoRun4_v0/TargetLG_1tree")
+OUTPUT_DIR = Path("/data9Vd1/padme/mancinima/RecoRun4_v0/TargetLG")
 LOG_DIR = OUTPUT_DIR / "logs"
 SCRATCH_DIR = Path("/tmp") / os.environ.get("USER", "mancinima") / "targetreco_scratch"
 
@@ -34,7 +34,7 @@ MAX_CORES = 20
 # You can instead set a fixed default number of bins here.
 DEFAULT_NBINS = None
 
-OUTPUT_PREFIX = "RecoTarget_v0_run"
+OUTPUT_PREFIX = "RecoTarget_v0_"
 
 
 @dataclass(frozen=True)
@@ -109,7 +109,6 @@ def parse_args():
     p.add_argument("--no-taskset", action="store_true", help="Do not pin jobs to CPU cores")
     p.add_argument("--scratch-dir", type=Path, default=SCRATCH_DIR, help="Local disk scratch base directory (default: {})".format(SCRATCH_DIR))
     p.add_argument("--max-events", type=int, default=0, help="Pass -n (TEST ONLY: future bins can appear empty)")
-    p.add_argument("--graph-stride", type=int, default=1, help="Store every Nth accepted event in 2 TGraphs (default 1 = all; Blocks/TH1/TH2 unchanged)")
     p.add_argument("-v", "--verbose", action="count", default=0, help="Pass -v to C++ executable; repeatable")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--job", nargs=4, action="append", metavar=("RUN", "START", "STOP", "NBINS"), help=argparse.SUPPRESS)
@@ -277,7 +276,7 @@ def taskset_available():
         return False
 
 
-def start_job(spec, core, max_events, verbosity, graph_stride):
+def start_job(spec, core, max_events, verbosity):
     list_file = get_list_file(spec.run_id)
     if not list_file.is_file():
         raise FileNotFoundError("Input list file not found: {}".format(list_file))
@@ -289,7 +288,6 @@ def start_job(spec, core, max_events, verbosity, graph_stride):
            "-s", repr(spec.t_start), "-t", repr(spec.t_stop), "-b", str(spec.n_bins)]
     if max_events > 0:
         cmd += ["-n", str(max_events)]
-    cmd += ["-g", str(graph_stride)]
     cmd += ["-v"] * verbosity
     if core is not None:
         cmd = ["taskset", "-c", str(core)] + cmd
@@ -371,7 +369,6 @@ def detach_worker(specs, jobs, args):
     cmd += ["--scratch-dir", str(args.scratch_dir)]
     if args.max_events:
         cmd += ["--max-events", str(args.max_events)]
-    cmd += ["--graph-stride", str(args.graph_stride)]
     cmd += ["-v"] * args.verbose
     for spec in specs:
         cmd += ["--job", spec.run_id, repr(spec.t_start), repr(spec.t_stop), str(spec.n_bins)]
@@ -410,7 +407,7 @@ def run_queue(specs, max_jobs, args):
             spec = pending.popleft()
             core = available_cores.pop(0) if use_taskset else None
             try:
-                job = start_job(spec, core, args.max_events, args.verbose, args.graph_stride)
+                job = start_job(spec, core, args.max_events, args.verbose)
             except Exception as exc:
                 if core is not None:
                     available_cores.append(core)
@@ -451,7 +448,7 @@ def run_queue(specs, max_jobs, args):
                 print("[ OK ] run {}: {} (scratch cleaned)".format(job.spec.run_id, job.output_file), flush=True)
         running = remaining
         if pending or running:
-            time.sleep(10)
+            time.sleep(0.2)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report_file = LOG_DIR / "RunReco_results_{}.csv".format(stamp)
@@ -482,8 +479,6 @@ def main():
             raise ValueError("-j/--jobs must be between 1 and {}".format(MAX_CORES))
         if args.max_events < 0:
             raise ValueError("--max-events must be >= 0")
-        if args.graph_stride < 1:
-            raise ValueError("--graph-stride must be >= 1")
         if args.background and args.foreground:
             raise ValueError("Choose either --background or --foreground")
 

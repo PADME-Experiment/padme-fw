@@ -340,10 +340,10 @@ int main(int argc, char** argv) {
     string rootPattern = "/home/mancinima/LeadGlassCalib2024/padme-fw/TargetRun4/outputReco_NewCharge/Reco_run_00%d.root";
 
     // defining the output txt file
-    ofstream fitout("outputCalibration/TargetCalibration_NewCharge2.txt");
+    ofstream fitout("outputCalibration/TargetCalibCoeff_291026.txt");
     fitout << "==== Calibration LogFile ChCalib ====" << endl;
     // defining the output root file
-    TString outputFileName = "outputCalibration/TargetCalibration_NewCharge2.root";
+    TString outputFileName = "outputCalibration/TargetCalibCoeff_291026.root";
     TFile* histoFile = new TFile(outputFileName,"RECREATE");
     if(!histoFile) {
         fprintf(stderr,"ERROR - Cannot create output file %s\n",outputFileName.Data());

@@ -7,6 +7,8 @@
 //   Produce time trends, distributions, correlations and comparisons
 //   between RAW, external- and run-calibrated reconstructions.
 //   Print whole-run results to the console instead of storing ROOT scalars.
+//   [CHANGE] Whole-run results are now ALSO stored as TParameter<double> in
+//   RunLevel/<mode>/<method>/<view>/ (see WriteRunLevelParameters).
 //
 // EXPECTED INPUT ROOT FILE
 //   Overall/Raw/hqmaxstripFullX, hqmaxstripFullY
@@ -437,8 +439,7 @@ namespace AnalysisTMMDetail {
   // ============================================================================
   // DERIVED FIT OBSERVABLES
   // ============================================================================
-  // observable = 0 -> spatial sigma: Gaussian sigma, double-Gaussian mixture
-  //                   width, or truncated Voigt RMS [mm].
+  // observable = 0 -> spatial sigma: Gaussian sigma, double-Gaussian mixture width, or truncated Voigt RMS [mm].
   // observable = 1 -> FWHM-based sigma-equivalent for the Voigt [mm].
   // observable = 2 -> model-predicted charge using measured occupancy [pC/event].
   // Here f(x) is the fitted mean strip charge [ADC], not an ADC/mm density.
@@ -733,6 +734,7 @@ namespace AnalysisTMMDetail {
   // The whole-run projections still supply reference values for time trends.
   // Print the main results of every method, keeping all physics units explicit.
   // No TF1 objects or whole-run scalar results are written to the ROOT file.
+  // [CHANGE] whole-run scalars are now written by WriteRunLevelParameters (RunLevel/).
   void PrintOverallSummary(const Measurement overall[N_MODE][N_VIEW], int nTimeBins, Long64_t totalEvents, double tMin, double tMax) {
     const ios::fmtflags oldFlags = cout.flags();
     const streamsize oldPrecision = cout.precision();
@@ -778,6 +780,81 @@ namespace AnalysisTMMDetail {
     cout.flags(oldFlags);
     cout.precision(oldPrecision);
   } // end function PrintOverallSummary()
+
+  // [CHANGE] ============================================================================
+  // WHOLE-RUN RESULTS AS TParameter<double> (readable from outside without parsing logs)
+  // ============================================================================
+  // Layout: RunLevel/<mode>/<method>/<view>/<name>, e.g.
+  //   f->Get<TParameter<double>>("RunLevel/Calib_external/Voigt/Y/Sigma")->GetVal()
+  // mode   = Raw, Calib_external, Calib_run
+  // method = Direct, SingleGaussian, DoubleGaussian, Voigt
+  // view   = X, Y   (Position = beam x for view X, beam y for view Y)
+  // Names (each with a matching <name>Err):
+  //   Position        [mm]  Direct: strip-hit mean;  fits: fitted mean
+  //   Sigma           [mm]  Direct: strip-hit RMS;   fits: effective width (as g_Sigma)
+  //   ChargePerEvent  [pC/event] Direct: weighted charge integral / DAQ events;
+  //                              fits: model occupancy-weighted charge / DAQ events
+  //   ChargeTotal     [pC]  ChargePerEvent x NEvents (same estimator, not per event)
+  // Direct only: ChargeWeightedPosition, ChargeWeightedSigma (+Err).
+  // [CHANGE] Fits only: SigmaCore (+Err) [mm] = Gaussian core width
+  //   (SingleGaussian: = Sigma; DoubleGaussian: narrow Gaussian; Voigt: sigmaG).
+  // Bookkeeping: Valid (1/0), NEvents; fits also FitStatus, CovarianceStatus.
+  // Every name is ALWAYS written: an invalid/rejected measurement has Valid = 0
+  // and NaN values, so the keys are the same in every run.
+  void WriteRunLevelParameters(TFile *output, const Measurement overall[N_MODE][N_VIEW], Long64_t totalEvents) {
+    if (!output) return;
+    const double nEv = static_cast<double>(totalEvents);
+    auto put = [](TDirectory *dir, const char *name, double value) {
+      TParameter<double> p(name, value);
+      dir->WriteTObject(&p, name, "Overwrite");
+    };
+    auto putPair = [&put](TDirectory *dir, const char *name, double value, double error) {
+      put(dir, name, value);
+      put(dir, Form("%sErr", name), error);
+    };
+
+    for (int mode = 0; mode < N_MODE; ++mode) {
+      for (int view = 0; view < N_VIEW; ++view) {
+        const Measurement &m = overall[mode][view];
+
+        // ---- Direct ----
+        const DirectResult &d = m.direct;
+        TDirectory *dir = EnsureDirectory(output, Form("RunLevel/%s/Direct/%s", MODE_NAME[mode], VIEW_NAME[view]));
+        if (dir) {
+          const bool ok = d.valid;
+          put(dir, "Valid", ok ? 1. : 0.);
+          put(dir, "NEvents", nEv);
+          putPair(dir, "Position", ok ? d.position : kNaN, ok ? d.positionErr : kNaN);
+          putPair(dir, "Sigma", ok ? d.rms : kNaN, ok ? d.rmsErr : kNaN);
+          putPair(dir, "ChargeWeightedPosition", ok ? d.chargePosition : kNaN, ok ? d.chargePositionErr : kNaN);
+          putPair(dir, "ChargeWeightedSigma", ok ? d.chargeRMS : kNaN, ok ? d.chargeRMSErr : kNaN);
+          putPair(dir, "ChargePerEvent", ok ? d.charge : kNaN, ok ? d.chargeErr : kNaN);
+          putPair(dir, "ChargeTotal", ok ? d.charge * nEv : kNaN, ok ? d.chargeErr * nEv : kNaN);
+        } // end if (dir)
+
+        // ---- Spatial-profile fits ----
+        for (int model = 0; model < N_MODEL; ++model) {
+          const ModelResult &r = m.fit[model];
+          TDirectory *fdir = EnsureDirectory(output, Form("RunLevel/%s/%s/%s", MODE_NAME[mode], MODEL_NAME[model], VIEW_NAME[view]));
+          if (!fdir) continue;
+          const bool ok = r.valid;
+          put(fdir, "Valid", ok ? 1. : 0.);
+          put(fdir, "NEvents", nEv);
+          put(fdir, "FitStatus", r.status);
+          put(fdir, "CovarianceStatus", r.covariance);
+          putPair(fdir, "Position", ok ? r.position : kNaN, ok ? r.positionErr : kNaN);
+          putPair(fdir, "Sigma", ok ? r.sigma : kNaN, ok ? r.sigmaErr : kNaN);
+          // [CHANGE] Gaussian core width: SingleGaussian = Sigma, DoubleGaussian = narrower
+          // Gaussian, Voigt = Gaussian component sigmaG. For DoubleGaussian, Sigma is the
+          // mixture width and is inflated by the tail; SigmaCore is the beam-width estimate.
+          putPair(fdir, "SigmaCore", ok ? r.sigmaCore : kNaN, ok ? r.sigmaCoreErr : kNaN);
+          putPair(fdir, "ChargePerEvent", ok ? r.modelCharge : kNaN, ok ? r.modelChargeErr : kNaN);
+          putPair(fdir, "ChargeTotal", ok ? r.modelCharge * nEv : kNaN, ok ? r.modelChargeErr * nEv : kNaN);
+        } // end for model
+      } // end for view
+    } // end for mode
+    output->cd();
+  } // end function WriteRunLevelParameters()
 
   // ============================================================================
   // TIME TRENDS: one point per available TH3 time bin
@@ -1316,6 +1393,8 @@ void AnalysisTMM(const char *InputFileName, const char *OutputFileName = "", int
   // PHASE 3 / END: all time-bin and whole-run measurements are available.
   // Print the complete whole-run summary once, after processing all modes/views.
   PrintOverallSummary(globalResults, nTimeBins, totalEvents, T_Start, T_Stop);
+  // [CHANGE] Also store the whole-run results in the output (RunLevel/ TParameters).
+  WriteRunLevelParameters(fout.get(), globalResults, totalEvents);
 
   // PHASE 4 / BEGIN: time-dependent stability and calibration comparisons.
   // Global-reference trends: position difference and sigma/charge ratios.

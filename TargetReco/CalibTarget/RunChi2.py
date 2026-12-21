@@ -21,8 +21,8 @@ OFFLINE_DB = Path('/home/mancinima/BeamMonitorRun4/padme-fw/UserAnalysis/config/
 TIMES_DB = Path('/home/mancinima/BeamMonitorRun4/padme-fw/RunIV_Times.txt')
 SOURCE = SCRIPT_DIR / 'ChannelChi2.cpp'
 EXECUTABLE = SCRIPT_DIR / 'ChannelChi2'
-DEFAULT_RECO_DIR = Path("/data9Vd1/padme/mancinima/RecoRun4_v0/TargetLG")
-DEFAULT_OUTPUT_DIR = Path('/data9Vd1/padme/mancinima/RecoRun4_v0/Analysis_TargetLG')
+DEFAULT_RECO_DIR = Path('/data9Vd1/padme/mancinima/RecoRun4_v0/TargetLG_1tree')
+DEFAULT_OUTPUT_DIR = Path('/data9Vd1/padme/mancinima/RecoRun4_v0/AnalysisTargetLG_1tree')
 DEFAULT_CALIB = PROJECT_ROOT / 'CalibTarget/outputCalibration/TargetCalibrationConst_NewCharge2.txt'
 DEFAULT_INPUT_TEMPLATE = 'RecoTarget_v0_run{run:07d}.root'
 DEFAULT_OUTPUT_PREFIX = 'AnalysisTarget_v0_run'
@@ -77,7 +77,7 @@ def read_offline_db(path, explicit_column):
             raise ValueError('--energy-column must be >= 1 (column 0 contains RunID)')
     
     if has_header and energy_column == 4 and (len(header) <= 4 or normalized_header(header[4]) != 'encurr'):
-        raise ValueError(f'Expected En_Curr in fifth column, found {header[4] if len(header) > 4 else '<missing>'!r}; check the database layout or set --energy-column')
+        raise ValueError(f'Expected En_Curr in fifth column, found {header[4] if len(header) > 4 else "<missing>"!r}; check the database layout or set --energy-column')
     records = {}
 
     for line_number, row in (rows[1:] if has_header else rows):
@@ -125,6 +125,13 @@ def read_timing_run_ids(path):
         selected.add(rid)
     return selected
 
+def dir_sizes(path):
+    # [CHANGE] one directory scan -> {filename: size} for regular files; empty dict if dir does not exist
+    if not path.is_dir():
+        return {}
+    with os.scandir(path) as entries:
+        return {e.name: e.stat().st_size for e in entries if e.is_file()}
+
 def compile_analysis(source, executable):
     
     if not source.is_file():
@@ -145,7 +152,7 @@ def parser():
     p.add_argument('--input-template', default=DEFAULT_INPUT_TEMPLATE, help='Filename with {run} or {run:07d}')
     p.add_argument('--calibration-file', type=Path, default=DEFAULT_CALIB)
     p.add_argument('--output-dir', type=Path, default=DEFAULT_OUTPUT_DIR)
-    p.add_argument('-j', '--jobs', type=int, default=30)
+    p.add_argument('-j', '--jobs', type=int, default=1)
     p.add_argument('--background', action='store_true', help='Detach scheduler and return terminal')
     p.add_argument('--no-taskset', action='store_true')
     p.add_argument('--no-compile', action='store_true')
@@ -162,7 +169,10 @@ def collect(args):
     energies_override = read_energy_file(args.energy_file) if args.energy_file else None
     choices = sorted(records) if not args.runs else list(dict.fromkeys(run_id(r) for r in args.runs))
     jobs, problems, skipped = [], [], []
-    
+    # [CHANGE] list reco/output dirs once (name -> size): per-file stat() of missing files on NFS (/data9Vd1) is very slow
+    reco_sizes = dir_sizes(args.reco_dir)
+    out_sizes = dir_sizes(args.output_dir) if args.skip_existing else {}
+
     for rid in choices:
         if rid not in records:
             problems.append((rid, 'RunID not present in offline selection database'))
@@ -192,11 +202,15 @@ def collect(args):
         root = args.output_dir / root_name
         txt = root.with_suffix('.txt')
 
-        if not inp.is_file() or inp.stat().st_size == 0:
+        #if not inp.is_file() or inp.stat().st_size == 0:
+        # [CHANGE] lookup in the pre-listed directory instead of stat() on NFS
+        if reco_sizes.get(name, 0) == 0:
             problems.append((rid, f'Missing/empty reconstructed ROOT: {inp}'))
             continue
 
-        if args.skip_existing and root.is_file() and txt.is_file() and root.stat().st_size > 0 and txt.stat().st_size > 0:
+        #if args.skip_existing and root.is_file() and txt.is_file() and root.stat().st_size > 0 and txt.stat().st_size > 0:
+        # [CHANGE] same pre-listed lookup for the existing outputs
+        if args.skip_existing and out_sizes.get(root.name, 0) > 0 and out_sizes.get(txt.name, 0) > 0:
             skipped.append(rid)
             continue
 

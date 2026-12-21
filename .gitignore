@@ -73,3 +73,5 @@ MM_Monitor/logs/*
 
 TargetReco/CalibTarget/outputCalibration/Run4Monitor/*.txt
 TargetReco/CalibTarget/outputCalibration/*.txt
+
+BeamMonitor/CanvasRun4_v0/logs/*

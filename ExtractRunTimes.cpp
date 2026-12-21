@@ -112,7 +112,7 @@ int main(int argc, char** argv)
         cerr << "ERROR: cannot create output file: " << outputPath << '\n';
         return 1;
     }
-    out << "RunID\tdetId\tT_start_Unix\tT_stop_Unix\tT_start_UTC\tT_stop_UTC\n";
+    out << "RunID\tdetId\tT_start_Unix\tT_stop_Unix\tT_start_UTC\tT_stop_UTC\tNentries\n";
     out << fixed << setprecision(6);
 
     const regex runPattern("^run_([0-9]+)_([0-9]{8})_([0-9]{6})$");
@@ -253,7 +253,7 @@ int main(int argc, char** argv)
             cerr << "WARNING: unusual Unix timestamps for run " << runID << " (run retained)\n";
         }
 
-        out << runID << '\t' << detRunID << '\t' << T_start << '\t' << T_stop << '\t' << UnixToUTC(T_start) << '\t' << UnixToUTC(T_stop) << '\n';
+        out << runID << '\t' << detRunID << '\t' << T_start << '\t' << T_stop << '\t' << UnixToUTC(T_start) << '\t' << UnixToUTC(T_stop) << '\t' << chainEntries << '\n';
         out.flush();
 
         cout << "Entries: " << chainEntries << '\n'

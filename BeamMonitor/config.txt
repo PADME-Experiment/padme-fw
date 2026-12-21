@@ -1,0 +1,102 @@
+# =====================================================================
+# Configuration of CompareRun4_Canvas.C / RunCompareRun4_Canvas.sh
+#   KEY = value      ('#' starts a comment, lists: spaces or commas)
+# Any key can also be overridden on the command line:
+#   ./RunCompareRun4_Canvas.sh config.txt MM_METHODS=all NJOBS=8
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 1) WHICH CONFIGURATIONS (runner): every combination is one job
+#    TMM_MODES x TMM_METHODS x MM_METHODS x MM_BACKS
+# ---------------------------------------------------------------------
+# TMM calibration: Raw Calib_external Calib_run   (all = Raw Calib_external)
+TMM_MODES   = Calib_external
+# TMM method: Direct SingleGaussian DoubleGaussian Voigt   (all = the 4)
+TMM_METHODS = DoubleGaussian
+# MM front-plane method (L3 X, L0 Y): all = the 13 below; wildcards allowed,
+# e.g. FitSlicesY_*  or  *_GaussianPol0
+#   Direct
+#   Mean_{SingleGaussian,GaussianPol0,DoubleGaussian}
+#   FitSlicesY_{SingleGaussian,GaussianPol0,DoubleGaussian}
+#   SatGaus_{SingleGaussian,GaussianPol0,DoubleGaussian}   (moving + saturation Gaussian per strip)
+#   PeakGaus_{SingleGaussian,GaussianPol0,DoubleGaussian,NoSatGaussian,NoSatGaussianPol0}
+#     (Gaussian on the left side of the physics peak; NoSat = saturated strips out of the fit)
+#   (all estimators on the full q_max range)
+MM_METHODS  = SatGaus_GaussianPol0
+# MM back-plane positions (L7 X, L4 Y, Projection-X only):
+#   Occupancy = hit-weighted occupancy peak, window opened by the most occupied
+#               region of the front plane (the only mode in the current AnalysisMM)
+MM_BACKS    = Occupancy
+
+# ---------------------------------------------------------------------
+# 2) EXECUTION (runner)
+# ---------------------------------------------------------------------
+NJOBS         = 4        # jobs in parallel (cores)
+NICE          = 0        # nice level of the jobs (0 = normal priority)
+LOG_DIR       = CanvasRun4_v0/logs
+SKIP_EXISTING = 0        # 1 = skip a configuration whose output ROOT file exists
+DRY_RUN       = 0        # 1 = only print the list of jobs
+ROOT_SETUP    = ../Configure/padme_init_cvmfs_alma9.sh   # sourced if 'root' is not in PATH
+
+# ---------------------------------------------------------------------
+# 3) INPUTS
+# ---------------------------------------------------------------------
+RUN_LIST          = /home/mancinima/BeamMonitorRun4/padme-fw/UserAnalysis/config/run_level_offline_db_2025_full_withTMM.txt
+TARGET_LG_PATTERN = /data9Vd1/padme/mancinima/RecoRun4_v0/AnalysisTargetLG_1tree/AnalysisTarget_v0_run%07d.root
+TMM_PATTERN       = /data9Vd1/padme/mancinima/RecoRun4_v0/AnalysisTMM_v1/AnalysisTMM_v0_%07d.root
+# MM_PATTERN        = /data9Vd1/padme/mancinima/RecoRun4_v0/AnalysisMM/AnalysisMM_v0_%07d.root
+# [CHANGE] 2026-12-18: new AnalysisMM (SatGaus peak window, strip mask, back planes = occupancy only)
+MM_PATTERN        = /data9Vd1/padme/mancinima/RecoRun4_v0/AnalysisMM_StripMasked/AnalysisMM_v0_%07d.root
+
+# Run selection: RUNS (explicit list) overrides RUN_LIST; RUN_MIN/RUN_MAX cut (0 = none)
+RUNS    =
+RUN_MIN = 0
+RUN_MAX = 0
+
+# ---------------------------------------------------------------------
+# 4) OUTPUTS
+#   ROOT : <OUTPUT_ROOT_DIR>/<OUTPUT_FILE stem>_<tag>.root
+#   PDFs : <PDF_DIR>/<tag>/Comparison_*.pdf
+#   tag  = <tmmMode>_<tmmMethod>__MM_<mmMethod>[_SigmaCore][_<OUTPUT_TAG>]
+# ---------------------------------------------------------------------
+OUTPUT_ROOT_DIR = .
+OUTPUT_FILE     = FullMonitor.root
+PDF_DIR         = CanvasRun4_v0
+OUTPUT_TAG      =
+# What to draw: all, or a list of (LG, Target, TMM and MM together in every page)
+#   Pages        per-run pages (ChargeX/Y/XY, PositionX/Y, SigmaX/Y, SigmaCoreX/Y)
+#   Summary      Comparison_Summary.pdf   (per-run means vs run)
+#   RunLevel     Comparison_RunLevel.pdf  (whole-run values vs bin averages)
+#   Graphs       single TGraphs in the ROOT file (Summary/Graphs, Graphs/run_*)
+# Tip: when scanning many configurations, "Summary RunLevel" is much faster than all.
+DRAW = all
+
+# ---------------------------------------------------------------------
+# 5) ANALYSIS
+# ---------------------------------------------------------------------
+# MM front width: Sigma or SigmaCore (Direct always uses the RMS)
+MM_SIGMA = Sigma
+# TMM methods drawn with the core width too (SigmaCore pages), "none" = no one
+TMM_CORE_SIGMA_METHODS = DoubleGaussian
+# Time-bin matching: overlap of [x-ex, x+ex] >= MIN_OVERLAP_FRACTION
+MIN_OVERLAP_FRACTION = 0.70
+CENTER_TOL_SECONDS   = 1.0
+# Zero-charge rule: |Q| <= ZERO_CHARGE_FRACTION x |run mean| -> placeholder
+ZERO_CHARGE_FRACTION = 0.05
+ZERO_RATIO_ERROR     = 1.0
+# MM trend with fewer than this fraction of the LG time bins is flagged
+MM_MIN_BIN_FRACTION  = 0.5
+# MM layers (PADME frame): front X, front Y, back X, back Y
+MM_FRONT_X = L3
+MM_FRONT_Y = L0
+MM_BACK_X  = L7
+MM_BACK_Y  = L4
+
+# ---------------------------------------------------------------------
+# 6) LAYOUT
+# ---------------------------------------------------------------------
+PAD_COLS = 3
+PAD_ROWS = 3
+CANVAS_W = 1800
+CANVAS_H = 1350
+TIME_OFFSET = gmt        # gmt or local

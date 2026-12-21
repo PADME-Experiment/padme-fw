@@ -101,27 +101,6 @@ struct TargetEventMoments {
             m2[ch] += difference * (q[ch] - mean[ch]);
         }
     }
-    // Merge online Welford moments from one complete time bin.
-    void Merge(Long64_t otherN, const double* otherMean, const double* otherM2) {
-        if (otherN <= 0) return;
-        if (n == 0) {
-            n = otherN;
-            for (int ch = 0; ch < kNChannels; ++ch) {
-                mean[ch] = otherMean[ch];
-                m2[ch] = otherM2[ch];
-            }
-            return;
-        }
-        const double na = static_cast<double>(n);
-        const double nb = static_cast<double>(otherN);
-        const double nt = na + nb;
-        for (int ch = 0; ch < kNChannels; ++ch) {
-            const double delta = otherMean[ch] - mean[ch];
-            m2[ch] += otherM2[ch] + delta * delta * na * nb / nt;
-            mean[ch] += delta * (nb / nt);
-        }
-        n += otherN;
-    }
     double Sem(int ch) const {
         if (n < 2) return 0.0;
         return sqrt(max(0.0, m2[ch] / static_cast<double>(n - 1) / static_cast<double>(n)));
@@ -445,74 +424,42 @@ bool ReadTimeBins(const string& inputFile, int requestedRun, vector<BlockData>& 
     }
     TTree* tree = dynamic_cast<TTree*>(file->Get("Blocks"));
     TTree* events = dynamic_cast<TTree*>(file->Get("Events"));
-    if (!tree) { cerr << "ERROR: missing 'Blocks' tree." << endl; Close(); return false; }
-    // New files keep the run ID in one TParameter<int>("runNumber").
-    // Older files may instead have Blocks.run: support both layouts.
-    auto* runParameter = dynamic_cast<TParameter<int>*>(file->Get("runNumber"));
-    const bool hasRunBranch = (tree->GetBranch("run") != nullptr);
-    if (!runParameter && !hasRunBranch) {
-        cerr << "ERROR: neither runNumber parameter nor Blocks.run branch is present." << endl;
-        Close(); return false;
-    }
-    const Int_t runFromParameter = runParameter ? runParameter->GetVal() : -1;
-    // New files contain sufficient event-charge moments in Blocks.
-    // For legacy files, retain fallback reading of Events.
-    const bool hasBlockMoments = tree->GetBranch("targetQEventMean") && tree->GetBranch("targetQEventM2");
-    if (!hasBlockMoments && !events) {
-        cerr << "ERROR: neither block moment branches nor legacy Events tree are present." << endl;
-        Close(); return false;
-    }
+    if (!tree || !events) { cerr << "ERROR: both 'Blocks' and 'Events' trees are required." << endl; Close(); return false; }
 
-    // New compact Blocks layout omits all derived bin-boundary fields, hasEvents,
-    // and meanTimeInBin. Old reconstruction files may still contain them.
-    const vector<string> requiredBranches = {"blockId", "nEvents", "firstTime", "meanTime", "lastTime", "meanTimeInBinErr", "targetQ", "lgQMean", "lgQStd", "lgQSem"};
-    const bool hasLegacyHasEvents = (tree->GetBranch("hasEvents") != nullptr);
-    const double duration = tStopUnix - tStartUnix;
-    const double binWidth = duration / static_cast<double>(nBins);
+    const vector<string> requiredBranches = {"run", "blockId", "hasEvents", "nEvents", "binStart", "binStop", "binCenter", "firstTime", "meanTime", "lastTime", "meanTimeInBin", "meanTimeInBinErr", "targetQ", "lgQMean", "lgQStd", "lgQSem"};
     for (const string& name : requiredBranches) {
         if (!tree->GetBranch(name.c_str())) { cerr << "ERROR: missing branch Blocks." << name << endl; Close(); return false; }
     }
-    if (!hasBlockMoments) {
-        for (const char* name : {"run", "blockId", "targetQ"}) {
-            if (!events->GetBranch(name)) { cerr << "ERROR: missing branch Events." << name << endl; Close(); return false; }
-        }
+    for (const char* name : {"run", "blockId", "targetQ"}) {
+        if (!events->GetBranch(name)) { cerr << "ERROR: missing branch Events." << name << endl; Close(); return false; }
     }
     const Long64_t nEntries = tree->GetEntries();
     if (nEntries != nBins) { cerr << "ERROR: Blocks has " << nEntries << " entries, but metadata specifies " << nBins << " time bins." << endl; Close(); return false; }
 
-    Int_t run = runFromParameter;
+    Int_t run = -1;
     Long64_t blockId = -1;
     Bool_t hasEvents = false;
     Int_t nEvents = 0;
+    Double_t binStart = 0.0, binStop = 0.0, binCenter = 0.0;
     Double_t firstTime = 0.0, meanTime = 0.0, lastTime = 0.0;
-    Double_t meanTimeInBinErr = 0.0;
+    Double_t meanTimeInBin = 0.0, meanTimeInBinErr = 0.0;
     Double_t targetQ[kNChannels]{};
-    Double_t targetQEventMean[kNChannels]{};
-    Double_t targetQEventM2[kNChannels]{};
     Double_t lgQMean = 0.0, lgQStd = 0.0, lgQSem = 0.0;
     tree->SetBranchStatus("*", 0);
     for (const string& name : requiredBranches) tree->SetBranchStatus(name.c_str(), 1);
-    if (hasLegacyHasEvents) tree->SetBranchStatus("hasEvents", 1);
-    if (hasBlockMoments) {
-        tree->SetBranchStatus("targetQEventMean", 1);
-        tree->SetBranchStatus("targetQEventM2", 1);
-    }
-    if (hasRunBranch) {
-        tree->SetBranchStatus("run", 1);
-        tree->SetBranchAddress("run", &run);
-    }
+    tree->SetBranchAddress("run", &run);
     tree->SetBranchAddress("blockId", &blockId);
-    if (hasLegacyHasEvents) tree->SetBranchAddress("hasEvents", &hasEvents);
+    tree->SetBranchAddress("hasEvents", &hasEvents);
     tree->SetBranchAddress("nEvents", &nEvents);
+    tree->SetBranchAddress("binStart", &binStart);
+    tree->SetBranchAddress("binStop", &binStop);
+    tree->SetBranchAddress("binCenter", &binCenter);
     tree->SetBranchAddress("firstTime", &firstTime);
     tree->SetBranchAddress("meanTime", &meanTime);
     tree->SetBranchAddress("lastTime", &lastTime);
+    tree->SetBranchAddress("meanTimeInBin", &meanTimeInBin);
     tree->SetBranchAddress("meanTimeInBinErr", &meanTimeInBinErr);
     tree->SetBranchAddress("targetQ", targetQ);
-    if (hasBlockMoments) {
-        tree->SetBranchAddress("targetQEventMean", targetQEventMean);
-        tree->SetBranchAddress("targetQEventM2", targetQEventM2);
-    }
     tree->SetBranchAddress("lgQMean", &lgQMean);
     tree->SetBranchAddress("lgQStd", &lgQStd);
     tree->SetBranchAddress("lgQSem", &lgQSem);
@@ -521,56 +468,31 @@ bool ReadTimeBins(const string& inputFile, int requestedRun, vector<BlockData>& 
     blocks.reserve(static_cast<size_t>(nBins));
     int nEmpty = 0;
     Long64_t totalEvents = 0;
-    if (hasBlockMoments) allTargetMoments = TargetEventMoments{};
     for (Long64_t entry = 0; entry < nEntries; ++entry) {
         tree->GetEntry(entry);
-        if (blockId != entry || nEvents < 0 ||
-            (hasLegacyHasEvents && static_cast<bool>(hasEvents) != (nEvents > 0))) {
-            cerr << "ERROR: inconsistent blockId/nEvents (or legacy hasEvents) in Blocks entry " << entry << endl; Close(); return false;
-        }
-        if (hasRunBranch && runParameter && runFromParameter > 0 && run != runFromParameter) {
-            cerr << "ERROR: Blocks entry " << entry << " has run=" << run
-                 << " but runNumber metadata is " << runFromParameter << endl;
-            Close(); return false;
+        if (blockId != entry || nEvents < 0 || static_cast<bool>(hasEvents) != (nEvents > 0)) {
+            cerr << "ERROR: inconsistent blockId/hasEvents/nEvents in Blocks entry " << entry << endl; Close(); return false;
         }
         if (requestedRun > 0 && run != requestedRun) {
-            cerr << "ERROR: reconstruction run=" << run << " instead of " << requestedRun
-                 << " (Blocks entry " << entry << ")" << endl;
-            Close(); return false;
+            cerr << "ERROR: Blocks entry " << entry << " has run=" << run << " instead of " << requestedRun << endl; Close(); return false;
         }
-        const double binStart = static_cast<double>(blockId) * binWidth;
-        const double binStop = (blockId == nBins - 1) ? duration : static_cast<double>(blockId + 1) * binWidth;
-        const double binCenter = binStart + 0.5 * (binStop - binStart);
-        if (!isfinite(binStart) || !isfinite(binStop) || binStop <= binStart ||
-            !isfinite(firstTime) || !isfinite(meanTime) || !isfinite(lastTime) ||
-            !isfinite(meanTimeInBinErr) || meanTimeInBinErr < 0.0) {
+        if (!isfinite(binStart) || !isfinite(binStop) || binStop <= binStart || !isfinite(meanTime) || !isfinite(meanTimeInBinErr)) {
             cerr << "ERROR: invalid time definition in Blocks entry " << entry << endl; Close(); return false;
         }
         BlockData block;
         block.run = run;
         block.blockId = blockId;
         block.nEvents = nEvents;
-        block.hasEvents = (nEvents > 0);
+        block.hasEvents = hasEvents;
         block.binStart = binStart;
         block.binStop = binStop;
         block.binCenter = binCenter;
         block.firstTimeUnix = tStartUnix + firstTime;
         block.meanTimeUnix = tStartUnix + meanTime;
         block.lastTimeUnix = tStartUnix + lastTime;
-        block.meanTimeInBin = meanTime - binStart;
-        block.meanTimeInBinErr = meanTimeInBinErr;
+        block.meanTimeInBin = meanTimeInBin;
+        block.meanTimeInBinErr = max(0.0, meanTimeInBinErr);
         for (int ch = 0; ch < kNChannels; ++ch) block.targetQ[ch] = targetQ[ch];
-        if (hasBlockMoments) {
-            for (int ch = 0; ch < kNChannels; ++ch) {
-                if (!isfinite(targetQEventMean[ch]) || !isfinite(targetQEventM2[ch]) || targetQEventM2[ch] < -1e-10) {
-                    cerr << "ERROR: invalid Target event moments at block " << blockId << ", channel " << ch << endl;
-                    Close(); return false;
-                }
-                const double n = static_cast<double>(nEvents);
-                block.targetQSem[ch] = nEvents > 1 ? sqrt(max(0.0, targetQEventM2[ch] / ((n - 1.0) * n))) : 0.0;
-            }
-            allTargetMoments.Merge(nEvents, targetQEventMean, targetQEventM2);
-        }
         block.lgQMean = lgQMean;
         block.lgQStd = lgQStd;
         block.lgQSem = lgQSem;
@@ -579,42 +501,37 @@ bool ReadTimeBins(const string& inputFile, int requestedRun, vector<BlockData>& 
         blocks.push_back(block);
     }
 
-    if (!hasBlockMoments) {
-        // Only a handful of doubles are accumulated per time bin; never store the event tree in memory.
-        vector<TargetEventMoments> moments(static_cast<size_t>(nBins));
-        Int_t eventRun = -1;
-        Long64_t eventBlockId = -1;
-        Double_t eventTargetQ[kNChannels]{};
-        events->SetBranchStatus("*", 0);
-        events->SetBranchStatus("run", 1);
-        events->SetBranchStatus("blockId", 1);
-        events->SetBranchStatus("targetQ", 1);
-        events->SetBranchAddress("run", &eventRun);
-        events->SetBranchAddress("blockId", &eventBlockId);
-        events->SetBranchAddress("targetQ", eventTargetQ);
-        for (Long64_t entry = 0; entry < events->GetEntries(); ++entry) {
-            events->GetEntry(entry);
-            if ((requestedRun > 0 && eventRun != requestedRun) || eventBlockId < 0 || eventBlockId >= nBins) {
-                cerr << "ERROR: inconsistent run/bin index in Events entry " << entry << endl; Close(); return false;
-            }
-            for (int ch = 0; ch < kNChannels; ++ch) {
-                if (!isfinite(eventTargetQ[ch])) { cerr << "ERROR: non-finite Events.targetQ at entry " << entry << endl; Close(); return false; }
-            }
-            moments[static_cast<size_t>(eventBlockId)].Add(eventTargetQ);
-            allTargetMoments.Add(eventTargetQ);
+    // Only a handful of doubles are accumulated per time bin; never store the event tree in memory.
+    vector<TargetEventMoments> moments(static_cast<size_t>(nBins));
+    Int_t eventRun = -1;
+    Long64_t eventBlockId = -1;
+    Double_t eventTargetQ[kNChannels]{};
+    events->SetBranchStatus("*", 0);
+    events->SetBranchStatus("run", 1);
+    events->SetBranchStatus("blockId", 1);
+    events->SetBranchStatus("targetQ", 1);
+    events->SetBranchAddress("run", &eventRun);
+    events->SetBranchAddress("blockId", &eventBlockId);
+    events->SetBranchAddress("targetQ", eventTargetQ);
+    for (Long64_t entry = 0; entry < events->GetEntries(); ++entry) {
+        events->GetEntry(entry);
+        if ((requestedRun > 0 && eventRun != requestedRun) || eventBlockId < 0 || eventBlockId >= nBins) {
+            cerr << "ERROR: inconsistent run/bin index in Events entry " << entry << endl; Close(); return false;
         }
-        if (allTargetMoments.n != totalEvents) {
-            cerr << "ERROR: Events has " << allTargetMoments.n << " entries, Blocks report " << totalEvents << " events." << endl; Close(); return false;
+        for (int ch = 0; ch < kNChannels; ++ch) {
+            if (!isfinite(eventTargetQ[ch])) { cerr << "ERROR: non-finite Events.targetQ at entry " << entry << endl; Close(); return false; }
         }
-        for (int i = 0; i < nBins; ++i) {
-            if (moments[static_cast<size_t>(i)].n != blocks[static_cast<size_t>(i)].nEvents) {
-                cerr << "ERROR: Events/Blocks population mismatch in time bin " << i << endl; Close(); return false;
-            }
-            for (int ch = 0; ch < kNChannels; ++ch) blocks[static_cast<size_t>(i)].targetQSem[ch] = moments[static_cast<size_t>(i)].Sem(ch);
+        moments[static_cast<size_t>(eventBlockId)].Add(eventTargetQ);
+        allTargetMoments.Add(eventTargetQ);
+    }
+    if (allTargetMoments.n != totalEvents) {
+        cerr << "ERROR: Events has " << allTargetMoments.n << " entries, Blocks report " << totalEvents << " events." << endl; Close(); return false;
+    }
+    for (int i = 0; i < nBins; ++i) {
+        if (moments[static_cast<size_t>(i)].n != blocks[static_cast<size_t>(i)].nEvents) {
+            cerr << "ERROR: Events/Blocks population mismatch in time bin " << i << endl; Close(); return false;
         }
-    } else if (allTargetMoments.n != totalEvents) {
-        cerr << "ERROR: Block moment population mismatch: " << allTargetMoments.n << " vs " << totalEvents << endl;
-        Close(); return false;
+        for (int ch = 0; ch < kNChannels; ++ch) blocks[static_cast<size_t>(i)].targetQSem[ch] = moments[static_cast<size_t>(i)].Sem(ch);
     }
     Close();
     cout << "Loaded " << blocks.size() << " time bins (" << nEmpty << " empty), " << totalEvents << " accepted events. UNIX time: [" << setprecision(16) << tStartUnix << ", " << tStopUnix << ")" << endl;

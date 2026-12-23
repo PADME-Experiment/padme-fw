@@ -106,7 +106,7 @@ Bool_t UserAnalysis::Init(PadmeAnalysisEvent* event, Bool_t HistoMode, TString I
   }
   fGeneralInfo->Init(fEvent, DBRunNumber);
   fNPoTAnalysis->Init(fEvent);
-  fECalCalib22->Init(fHistoMode,InputHistofile);
+  if(!fEvent->MCTruthEvent) fECalCalib22->Init(fHistoMode,InputHistofile);
   fDataQuality->Init(fEvent,fHistoMode,InputHistofile);
   fECalSel->Init(fEvent,fHistoMode,InputHistofile);
   
@@ -261,7 +261,7 @@ Bool_t UserAnalysis::Finalize()
   //  fIsGGAnalysis->Finalize();
   //if (fETagHitsAvail && fETagClusAvail)  fETagAnalysis->Finalize();
   //fIs22GGAnalysis->Finalize();
-  fECalCalib22->Finalize();
+  if(!fEvent->MCTruthEvent)fECalCalib22->Finalize();
   fECalCalib->Finalize();
   fDataQuality->Finalize();
 //  fIs3GAnalysis->Finalize();

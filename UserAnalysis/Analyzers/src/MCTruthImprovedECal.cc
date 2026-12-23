@@ -72,7 +72,7 @@ Bool_t MCTruthImprovedECal::Init(PadmeAnalysisEvent* event){
     exit(1);
   }
 
-  fProcessIDsMap={{"eIoni",0}, {"eBrem",1}, {"annihil",2}, {"Bhabha",3}, {"Babayaga",4}, {"NoVtx",5}, {"BabayagaGG",6}};
+  fProcessIDsMap={{"eIoni",0}, {"eBrem",1}, {"annihil",2}, {"Bhabha",3}, {"Babayaga",4}, {"BabayagaGG",5}, {"NoVtx",6}, {"BeamBkgEIoni", 7}, {"BeamBkgBrem", 8}, {"BeamBkgPulsed",9}, {"BeamBkgCollim1",10}, {"BeamBkgCollimOther",11}};
   InitHistos();
   
   return true;
@@ -485,34 +485,26 @@ Bool_t MCTruthImprovedECal::CorrelateVtxClu(){
 }
 Int_t MCTruthImprovedECal::AssignProcessID(TMCVertex* mcVtx){
   TString procname = mcVtx->GetProcess();
+
+  // Beam background: the vertex is upstream of the dipole (often with a single outgoing particle),
+  // so the straight-line acceptance below is meaningless. The cluster match already proves the
+  // particle reached the ECal: assign the ID from the process name alone.
+  if (procname=="BeamBkgEIoni")       return 7;
+  if (procname=="BeamBkgBrem")        return 8;
+  if (procname=="BeamBkgPulsed")      return 9;
+  if (procname=="BeamBkgCollim1")     return 10;
+  if (procname=="BeamBkgCollimOther") return 11;
+
+  // Target processes: acceptance requirement on the outgoing particles (inAcc is a bitmask)
   Int_t inAcc = IsInAcceptance(mcVtx);
-  Int_t procID =0;
-  if(inAcc >=3){
-   if(procname =="eIoni"){ 
-      procID = 1;
-      }else if(procname=="annihil"){
-      procID = 2;
-      }else if (procname=="Bhabha"){
-      procID = 3;  
-      }else if (procname=="Babayaga"){
-      procID = 4;
-      }else if(procname=="BabayagaGG"){
-      procID = 5;
-      }else if(procname=="eBrem"){
-      procID = 6;
-      }else if(procname=="BeamBkgEIoni"){
-      procID = 7;
-      }else if(procname=="BeamBkgEBrem"){
-      procID = 8;
-      }else if(procname=="BeamBkgPulsed"){
-      procID = 9;
-      }else if(procname=="BeamBkgCollim1"){
-      procID = 10;
-      }else if(procname=="BeamBkgCollimOther"){
-      procID = 11;
-      }
-      return procID;
-    }
+  if (inAcc < 3) return 0;
+  if (procname=="eIoni")      return 1;
+  if (procname=="annihil")    return 2;
+  if (procname=="eBrem")      return 3;
+  if (procname=="Bhabha")     return 4;
+  if (procname=="Babayaga")   return 5;
+  if (procname=="BabayagaGG") return 6;
+  return 0; // unknown process
 }
 
 //Int_t MCTruthImprovedECal::GetVtxFromCluID(Int_t CluId){

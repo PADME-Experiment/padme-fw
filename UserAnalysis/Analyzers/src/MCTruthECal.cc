@@ -81,8 +81,8 @@ Bool_t MCTruthECal::InitHistos(){
   //Histograms for MCTruthECal information
   //Int_t    NBinE=600.;
   //Double_t MaxE=NBinE;
-  static int NprocessAvailable = 6;
-  TString processIDs[NprocessAvailable]={"eIoni", "eBrem", "annihil", "Bhabha","Babayaga","NoVtx"};
+  TString processIDs[]={"eIoni", "eBrem", "annihil", "Bhabha","Babayaga","BeamBkgEIoni", "BeamBkgBrem","BeamBkgPulsed","BeamBkgCollim1","BeamBkgCollimOther","NoVtx"};
+  const int NprocessAvailable = sizeof(processIDs) / sizeof(processIDs[0]); // size set by the list above
 
   fHS->CreateList("MCTruthECal");
   fHS->BookHisto2List("MCTruthECal", "VtxPosXY", 400, -100, 100,400, -100, 100);
@@ -210,7 +210,23 @@ Bool_t MCTruthECal::InitHistos(){
   fHS->BookHistoList("MCTruthECal","dYAss",300,-2.*fYMax,2.*fYMax);
   fHS->BookHistoList("MCTruthECal","dRAss",200,-50,50);
   fHS->BookHisto2List("MCTruthECal","dRAssvsRtrue",250,100,350, 200,-50,50);
- 
+
+  // Per-process histograms for the beam-background processes (BeamBkg* in processIDs), filled in Process()
+  // with Form("<name>_%s", mcVtx->GetProcess()). Same binning as the eBrem versions booked above.
+  // The signal processes keep their hand-booked histograms above.
+  for (int ip = 0; ip < NprocessAvailable; ip++) {
+    const char* proc = processIDs[ip].Data();
+    if (!processIDs[ip].BeginsWith("BeamBkg")) continue;
+    fHS->BookHistoList ("MCTruthECal", Form("EPcle_%s", proc), 100, 0, 400);
+    fHS->BookHistoList ("MCTruthECal", Form("EPcleAss_%s", proc), 100, 0, 400);
+    fHS->BookHisto2List("MCTruthECal", Form("EPcleVsTheta_%s", proc), 300, -3.14, 3.14, 100, 0, 400);
+    fHS->BookHisto2List("MCTruthECal", Form("DEvsEtrue_%s", proc), 100, 0, 300, 100, -100, 100);
+    fHS->BookHisto2List("MCTruthECal", Form("dEvsECluVtx_%s", proc), 400, 0, 400, 400, -400, 400);
+    fHS->BookHisto2List("MCTruthECal", Form("Chi2PositionvsEPcle_%s", proc), 200, 0, 400, 100, 0, 100);
+    fHS->BookHistoList ("MCTruthECal", Form("EbeamE1E0Ass_%s", proc), 200, -50, 50);
+    fHS->BookHisto2List("MCTruthECal", Form("COGXY_%s", proc), 600, -300, 300, 600, -300, 300);
+  }
+
   return true;
 }
 

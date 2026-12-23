@@ -521,15 +521,19 @@ Int_t ECalSel::OneClusTagAndProbeSel()
       {
         TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID(h1));
         processTag = mcVtx->GetProcess().Data();
-        TMCParticle *pcleOut[2];
-        pcleOut[0] = mcVtx->ParticleOut(0);
-        pcleOut[1] = mcVtx->ParticleOut(1);
-        TLorentzVector pcle0(pcleOut[0]->GetMomentum(), pcleOut[0]->GetEnergy());
-        TLorentzVector pcle1(pcleOut[1]->GetMomentum(), pcleOut[1]->GetEnergy());
+        // Background vertices (e.g. beam/collimator) may have fewer than 2 outgoing particles
+        if (mcVtx->GetNParticleOut() >= 2)
+        {
+          TMCParticle *pcleOut[2];
+          pcleOut[0] = mcVtx->ParticleOut(0);
+          pcleOut[1] = mcVtx->ParticleOut(1);
+          TLorentzVector pcle0(pcleOut[0]->GetMomentum(), pcleOut[0]->GetEnergy());
+          TLorentzVector pcle1(pcleOut[1]->GetMomentum(), pcleOut[1]->GetEnergy());
 
-        fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_E1vsE2_tag_%s", processTag.Data()), pcleOut[0]->GetEnergy(), pcleOut[1]->GetEnergy(), 1.);
-        fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_Theta1vsTheta2_tag_%s", processTag.Data()), pcleOut[0]->GetMomentum().Theta(), pcleOut[1]->GetMomentum().Theta(), 1.);
-        fhSvcVal->FillHistoList("ECalSelMCTruth", Form("ECal_TP_SqrtS_tag_%s", processTag.Data()), (pcle0 + pcle1).M(), 1.);
+          fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_E1vsE2_tag_%s", processTag.Data()), pcleOut[0]->GetEnergy(), pcleOut[1]->GetEnergy(), 1.);
+          fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_Theta1vsTheta2_tag_%s", processTag.Data()), pcleOut[0]->GetMomentum().Theta(), pcleOut[1]->GetMomentum().Theta(), 1.);
+          fhSvcVal->FillHistoList("ECalSelMCTruth", Form("ECal_TP_SqrtS_tag_%s", processTag.Data()), (pcle0 + pcle1).M(), 1.);
+        }
       }
       fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_DEVsE_NOcut_tag_%s", processTag.Data()), fGeneralInfo->GetBeamEnergy() - pg, cluEnergy[0] - pg, 1.);
     }
@@ -635,11 +639,14 @@ Int_t ECalSel::OneClusTagAndProbeSel()
           {
             TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID(h1));
 
-            TMCParticle *mcOPartOut_0 = mcVtx->ParticleOut(0);
-            TMCParticle *mcOPartOut_1 = mcVtx->ParticleOut(1);
-            TMCParticle *mcOPartIn = mcVtx->ParticleIn(0);
-            TVector3 DiffInOut = mcOPartIn->GetMomentum() - ((mcOPartOut_1->GetMomentum()) + (mcOPartOut_0->GetMomentum()));
-            fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_DiffInOut_PtvsPz_%s", processTag.Data()), DiffInOut.Perp(), DiffInOut.Z(), 1.);
+            if (mcVtx->GetNParticleOut() >= 2 && mcVtx->GetNParticleIn() >= 1)
+            {
+              TMCParticle *mcOPartOut_0 = mcVtx->ParticleOut(0);
+              TMCParticle *mcOPartOut_1 = mcVtx->ParticleOut(1);
+              TMCParticle *mcOPartIn = mcVtx->ParticleIn(0);
+              TVector3 DiffInOut = mcOPartIn->GetMomentum() - ((mcOPartOut_1->GetMomentum()) + (mcOPartOut_0->GetMomentum()));
+              fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_DiffInOut_PtvsPz_%s", processTag.Data()), DiffInOut.Perp(), DiffInOut.Z(), 1.);
+            }
           }
           if ((iSlice >= 0 && iSlice <=(Eup - Edown) / spacing) && (fGeneralInfo->GetBeamEnergy() - pg > Edown && fGeneralInfo->GetBeamEnergy() - pg < Eup))
           {
@@ -671,7 +678,8 @@ Int_t ECalSel::OneClusTagAndProbeSel()
               fhSvcVal->FillHisto2List("ECalSelMCTruth", Form("ECal_TP_DEVsDE_%s", processTag.Data()),
                                        cluEnergy[0] - pg, cluEnergy[1] - pg2, 1.);
               fhSvcVal->FillHistoList("ECalSelMCTruth", Form("ECal_TP_E1plusE2_tagandprobe_%s", processTag.Data()), fGeneralInfo->GetBeamEnergy() - (cluEnergy[0] + cluEnergy[1]));
-              if (fMCTruthECal->GetVtxFromCluID(h1) > 0)
+              if (fMCTruthECal->GetVtxFromCluID(h1) > 0 &&
+                  fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID(h1))->GetNParticleOut() >= 2)
               {
                 TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID(h1));
                 processTag = mcVtx->GetProcess().Data();
@@ -1166,6 +1174,12 @@ Int_t ECalSel::TwoClusSel()
               {
                 TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID((int)isPaired));
                 processSelected = mcVtx->GetProcess().Data();
+              }
+              // True-kinematics plots need two outgoing particles: skip background vertices with fewer
+              if (fMCTruthECal->GetVtxFromCluID((int)isPaired) >= 0 &&
+                  fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID((int)isPaired))->GetNParticleOut() >= 2)
+              {
+                TMCVertex *mcVtx = fEvent->MCTruthEvent->Vertex(fMCTruthECal->GetVtxFromCluID((int)isPaired));
                 TVector3 VtxPos = mcVtx->GetPosition();
                 TMCParticle *pcleOut[2];
                 pcleOut[0] = mcVtx->ParticleOut(0);
@@ -1826,17 +1840,22 @@ Int_t ECalSel::TwoClusters_couples(){
               // std::cout<<mcVtx->GetNParticleOut()<<std::endl;
               bremev->processID[0] = 6;
             }
-            TMCParticle* pcleOut = mcVtx->ParticleOut(fMCTruthECal->GetPcleFromCluID(clupairs->first).at(0)); //chooses the first pcle matching the cluster
-            bremev->trueLabP[0].SetVectM(pcleOut->GetMomentum(), 0.); // define a photon-like tlorentzVector
-            bremev->trueCMP[0].SetVectM(bremev->trueLabP[0].Vect(), 0);
-            bremev->trueCMP[0].Boost(-fGeneralInfo->GetBoost());
-            TVector3 VtxPos = mcVtx->GetPosition();
-            TVector3 VtxPosAtCalo;
-            VtxPosAtCalo.SetZ(fGeneralInfo->GetCOG().Z());
-            VtxPosAtCalo.SetX(VtxPos.X()+((pcleOut->GetMomentum().X()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
-            VtxPosAtCalo.SetY(VtxPos.Y()+((pcleOut->GetMomentum().Y()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
-            bremev->truePos[0].SetX(VtxPosAtCalo.X());
-            bremev->truePos[0].SetY(VtxPosAtCalo.Y());
+            // The cluster may have no matched particle (e.g. background vertices): skip true kinematics then
+            std::vector<Int_t> pclesTag = fMCTruthECal->GetPcleFromCluID(clupairs->first);
+            if (!pclesTag.empty() && pclesTag.at(0) >= 0 && pclesTag.at(0) < mcVtx->GetNParticleOut())
+            {
+              TMCParticle* pcleOut = mcVtx->ParticleOut(pclesTag.at(0)); //chooses the first pcle matching the cluster
+              bremev->trueLabP[0].SetVectM(pcleOut->GetMomentum(), 0.); // define a photon-like tlorentzVector
+              bremev->trueCMP[0].SetVectM(bremev->trueLabP[0].Vect(), 0);
+              bremev->trueCMP[0].Boost(-fGeneralInfo->GetBoost());
+              TVector3 VtxPos = mcVtx->GetPosition();
+              TVector3 VtxPosAtCalo;
+              VtxPosAtCalo.SetZ(fGeneralInfo->GetCOG().Z());
+              VtxPosAtCalo.SetX(VtxPos.X()+((pcleOut->GetMomentum().X()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
+              VtxPosAtCalo.SetY(VtxPos.Y()+((pcleOut->GetMomentum().Y()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
+              bremev->truePos[0].SetX(VtxPosAtCalo.X());
+              bremev->truePos[0].SetY(VtxPosAtCalo.Y());
+            }
           }
           if (fMCTruthECal->GetVtxFromCluID(clupairs->second) < 0)
             { // processProbed = "NoVtx";
@@ -1860,17 +1879,22 @@ Int_t ECalSel::TwoClusters_couples(){
                 // std::cout<<mcVtx->GetNParticleOut()<<std::endl;
                 bremev->processID[1] = 6;
               }
-              TMCParticle* pcleOut = mcVtx->ParticleOut(fMCTruthECal->GetPcleFromCluID(clupairs->second).at(0)); //chooses the first pcle matching the cluster
-              bremev->trueLabP[1].SetVectM(pcleOut->GetMomentum(), 0.); // define a photon-like tlorentzVector
-              bremev->trueCMP[1].SetVectM(bremev->trueLabP[1].Vect(), 0);
-              bremev->trueCMP[1].Boost(-fGeneralInfo->GetBoost());
-              TVector3 VtxPos = mcVtx->GetPosition();
-              TVector3 VtxPosAtCalo;
-              VtxPosAtCalo.SetZ(fGeneralInfo->GetCOG().Z());
-              VtxPosAtCalo.SetX(VtxPos.X()+((pcleOut->GetMomentum().X()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
-              VtxPosAtCalo.SetY(VtxPos.Y()+((pcleOut->GetMomentum().Y()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
-              bremev->truePos[1].SetX(VtxPosAtCalo.X());
-              bremev->truePos[1].SetY(VtxPosAtCalo.Y());
+              // The cluster may have no matched particle (e.g. background vertices): skip true kinematics then
+              std::vector<Int_t> pclesProbe = fMCTruthECal->GetPcleFromCluID(clupairs->second);
+              if (!pclesProbe.empty() && pclesProbe.at(0) >= 0 && pclesProbe.at(0) < mcVtx->GetNParticleOut())
+              {
+                TMCParticle* pcleOut = mcVtx->ParticleOut(pclesProbe.at(0)); //chooses the first pcle matching the cluster
+                bremev->trueLabP[1].SetVectM(pcleOut->GetMomentum(), 0.); // define a photon-like tlorentzVector
+                bremev->trueCMP[1].SetVectM(bremev->trueLabP[1].Vect(), 0);
+                bremev->trueCMP[1].Boost(-fGeneralInfo->GetBoost());
+                TVector3 VtxPos = mcVtx->GetPosition();
+                TVector3 VtxPosAtCalo;
+                VtxPosAtCalo.SetZ(fGeneralInfo->GetCOG().Z());
+                VtxPosAtCalo.SetX(VtxPos.X()+((pcleOut->GetMomentum().X()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
+                VtxPosAtCalo.SetY(VtxPos.Y()+((pcleOut->GetMomentum().Y()/pcleOut->GetMomentum().Z())*(VtxPosAtCalo.Z()-VtxPos.Z())));
+                bremev->truePos[1].SetX(VtxPosAtCalo.X());
+                bremev->truePos[1].SetY(VtxPosAtCalo.Y());
+              }
             }
           }
         fhSvcVal->FillNtupleList("BremSelection","ftree");
@@ -2172,8 +2196,8 @@ Int_t ECalSel::BFieldSelection(){
 
 Bool_t ECalSel::InitHistos()
 {
-  static int NprocessAvailable = 8;
-  TString processIDs[NprocessAvailable] = {"eIoni", "eBrem", "annihil", "Bhabha","Babayaga", "BabayagaGG","OneNoVtx", "NoVtx", "Mixed"};
+  TString processIDs[] = {"eIoni", "eBrem", "annihil", "Bhabha","Babayaga", "BabayagaGG","OneNoVtx", "NoVtx", "Mixed"};
+  const int NprocessAvailable = sizeof(processIDs) / sizeof(processIDs[0]); // size set by the list above
 
   fhSvcVal->CreateList("ECalSel");
   fhSvcVal->CreateList("ECalSelMCTruth");

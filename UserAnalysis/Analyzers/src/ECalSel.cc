@@ -2196,7 +2196,7 @@ Int_t ECalSel::BFieldSelection(){
 
 Bool_t ECalSel::InitHistos()
 {
-  TString processIDs[] = {"eIoni", "eBrem", "annihil", "Bhabha","Babayaga", "BabayagaGG","OneNoVtx", "NoVtx", "Mixed"};
+  TString processIDs[] = {"eIoni", "eBrem", "annihil", "Bhabha","Babayaga", "BabayagaGG","OneNoVtx", "NoVtx", "Mixed", "BeamBkgEIoni", "BeamBkgBrem","BeamBkgPulsed","BeamBkgCollim1","BeamBkgCollimOther"};
   const int NprocessAvailable = sizeof(processIDs) / sizeof(processIDs[0]); // size set by the list above
 
   fhSvcVal->CreateList("ECalSel");

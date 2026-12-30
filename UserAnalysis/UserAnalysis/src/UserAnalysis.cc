@@ -161,9 +161,10 @@ Bool_t UserAnalysis::Process(){
   fHS->FillHistoList("MyHistos","Trigger Mask",trigMask,1.);
   for (int i=0;i<8;i++) { if (trigMask & (1 << i)) fHS->FillHistoList("MyHistos","Triggers",i,1.); }
   fGeneralInfo->Process();
-  fNPoTAnalysis->Process();
   if(fEvent->MCTruthEvent) fMCTruthECal->Process();
   if(fEvent->MCTruthEvent) fMCTruthImprovedECal->Process();
+  fNPoTAnalysis->Process();
+
   //  if(fNPoTAnalysis->GetNPoT()<5000.) return true;   //cut on events with less than 5000 POTs //Commented by Beth 20/9/21 for X17 analysis
   fECalCalib->Process(fEvent);
   if(!(fEvent->RecoEvent->GetEventStatusBit(TRECOEVENT_STATUSBIT_SIMULATED))){
